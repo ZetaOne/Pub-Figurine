@@ -164,7 +164,27 @@
     }
   }
 
+  // ---------- click a placeholder to pick an image for it ----------
+  let pickInput = $state<HTMLInputElement>();
+  let pickTarget: string | null = null;
+  function pickFor(id: string) {
+    pickTarget = id;
+    pickInput?.click();
+  }
+  async function onPicked(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const files = [...(input.files ?? [])];
+    input.value = '';
+    const t = pickTarget ? editor.item(pickTarget) : undefined;
+    pickTarget = null;
+    if (!files.length || !t) return;
+    await editor.importFiles(files, { x: t.x + t.w / 2, y: t.y + t.h / 2, targetId: t.id });
+  }
+
   function onUp() {
+    // A plain click (no drag, no Shift) on a placeholder opens the file picker for it.
+    if (drag?.kind === 'move' && !drag.moved && editor.item(drag.clicked)?.type === 'placeholder' && editor.selection.length <= 1)
+      pickFor(drag.clicked);
     // A click (no drag) on a member of a multi-selection selects just that item.
     if (drag?.kind === 'move' && !drag.moved && editor.selection.length > 1) editor.select([drag.clicked]);
     if (drag && drag.kind !== 'marquee' && drag.moved) editor.commit();
@@ -452,6 +472,14 @@
       </svg>
     </div>
   </div>
+  <input
+    bind:this={pickInput}
+    type="file"
+    multiple
+    hidden
+    accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,image/tiff,.tif,.tiff,image/svg+xml,.svg"
+    onchange={onPicked}
+  />
   {#if editor.cropMode}
     <div class="hint">Crop mode — drag to pan, scroll to zoom the image. Double-click or Esc to finish.</div>
   {/if}

@@ -71,7 +71,7 @@ describe('render', () => {
     expect(preview).toMatch(/<text[^>]*font-weight="bold"[^>]*>a<\/text>/);
     // Empty placeholders vanish from exports, label included.
     const exp = renderPage(p.pages[0], p, { mode: 'export', source: () => null });
-    expect(exp).not.toContain('Drop image');
+    expect(exp).not.toContain('drop image');
     expect(exp).not.toMatch(/>a<\/text>/);
   });
 });

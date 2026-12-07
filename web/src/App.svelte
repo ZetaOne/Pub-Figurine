@@ -161,7 +161,7 @@
     <aside class="right"><Inspector /></aside>
 
     <footer>
-      {#if editor.busy}<span>{editor.busy}</span>{:else if editor.status}<span>{editor.status}</span>{:else}<span class="muted">Drop images on the page · Shift-click to multi-select · Alt disables snapping · Double-click an image to crop</span>{/if}
+      {#if editor.busy}<span>{editor.busy}</span>{:else if editor.status}<span>{editor.status}</span>{:else}<span class="muted">Drop images on the page or click a placeholder · Shift-click to multi-select · Alt disables snapping · Double-click an image to crop</span>{/if}
       <span class="muted right">Runs entirely in your browser — nothing is uploaded.</span>
     </footer>
   </div>

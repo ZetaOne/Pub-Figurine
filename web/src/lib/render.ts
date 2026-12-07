@@ -216,7 +216,7 @@ function renderItemBody(it: Item, project: Project, page: Page, opts: RenderOpti
     case 'placeholder':
       return opts.mode === 'preview'
         ? `<rect x="${n(it.x)}" y="${n(it.y)}" width="${n(it.w)}" height="${n(it.h)}" fill="#f3f4f6" stroke="#9ca3af" stroke-width="0.25" stroke-dasharray="1 1"/>` +
-            `<text x="${n(it.x + it.w / 2)}" y="${n(it.y + it.h / 2 + 1)}" text-anchor="middle" font-family="Arimo" font-size="3" fill="#9ca3af">Drop image</text>`
+            `<text x="${n(it.x + it.w / 2)}" y="${n(it.y + it.h / 2 + 1)}" text-anchor="middle" font-family="Arimo" font-size="3" fill="#9ca3af">Click or drop image</text>`
         : '';
     default:
       return renderShape(it);
