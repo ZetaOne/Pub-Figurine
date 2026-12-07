@@ -1,7 +1,8 @@
 // Runtime asset store. Project JSON only holds AssetMeta; the original bytes
 // live here (and in IndexedDB / the project zip), keyed by SHA-256.
 
-import { autoRange, composite, decodeTiff, loadEngine } from './engine';
+import { processedDims } from './adjust';
+import { autoRange, composite, decodeTiff, loadEngine, processImage } from './engine';
 import type { AssetMeta, Channel, ChannelState, ImageItem, Rect, StackInfo } from './model';
 
 interface Runtime {
@@ -21,6 +22,13 @@ export function onAssetsChanged(fn: () => void) {
 }
 
 export const getAsset = (id: string) => store.get(id);
+/** Pixel size of the panel's source after its adjustments (rotations swap w/h). */
+export function sourceSize(item: ImageItem): { width: number; height: number } | undefined {
+  const meta = store.get(item.assetId)?.meta;
+  if (!meta) return undefined;
+  const [width, height] = processedDims(meta, item.adjust);
+  return { width, height };
+}
 export const assetBytes = (id: string) => store.get(id)?.bytes;
 export const allAssetIds = () => [...store.keys()];
 
@@ -198,8 +206,11 @@ export function clearAssets() {
     rt.bitmap?.close();
   }
   store.clear();
-  composites.forEach((c) => URL.revokeObjectURL(c.url));
-  composites.clear();
+  previews.forEach((c) => URL.revokeObjectURL(c.url));
+  previews.clear();
+  shown.clear();
+  queue.clear();
+  histCache.clear();
 }
 
 // ---------- channels ----------
@@ -244,65 +255,174 @@ export function autoContrast(meta: AssetMeta, ch: ChannelState, c: number, satur
   return [r[0], r[1]];
 }
 
-/** Histogram (256 bins over the full bit range) for the channel editor. */
+/** Histogram (256 bins over the full bit range) for the channel editor; memoised per plane. */
+const histCache = new Map<string, Uint32Array>();
 export function histogram(meta: AssetMeta, ch: ChannelState, c: number): Uint32Array {
-  const rt = store.get(meta.id);
   const s = meta.stack!;
+  const p = planeIndex(s, ch.channels[c].index, Math.min(ch.z, s.slices - 1), Math.min(ch.t, s.frames - 1));
+  const key = `${meta.id}:${p}`;
+  const hit = histCache.get(key);
+  if (hit) return hit;
+  const rt = store.get(meta.id);
   const px = meta.width * meta.height;
-  const p = planeIndex(s, ch.channels[c].index, ch.z, ch.t);
   const plane = rt!.planes!.subarray(p * px, (p + 1) * px);
   const shift = s.bits === 8 ? 0 : 8;
   const h = new Uint32Array(256);
-  for (let i = 0; i < plane.length; i += 4) h[Math.min(255, plane[i] >> shift)]++;
+  // Subsample large planes: ~1M samples is plenty for a 256-bin display histogram.
+  const stride = Math.max(1, Math.floor(plane.length / 1_000_000));
+  for (let i = 0; i < plane.length; i += stride) h[Math.min(255, plane[i] >> shift)]++;
+  histCache.set(key, h);
+  if (histCache.size > 256) histCache.delete(histCache.keys().next().value!);
   return h;
 }
 
-interface Composite { url: string; canvas: OffscreenCanvas; key: string }
-const composites = new Map<string, Composite>();
-const inflight = new Set<string>();
-const MAX_CACHE = 40;
+// ---------- pixel pipeline: channels → adjustments ----------
 
-const compositeKey = (id: string, ch: ChannelState) => id + JSON.stringify(ch);
+/** Longest side of on-screen previews; exports always use full resolution. */
+export const PREVIEW_MAX = 1600;
 
-function compositeCanvas(meta: AssetMeta, ch: ChannelState): OffscreenCanvas {
-  const rt = store.get(meta.id)!;
-  const s = meta.stack!;
-  const px = meta.width * meta.height;
-  const n = ch.channels.length;
-  const buf = new Uint16Array(px * n);
-  ch.channels.forEach((c, i) => {
-    const p = planeIndex(s, c.index, Math.min(ch.z, s.slices - 1), Math.min(ch.t, s.frames - 1));
-    buf.set(rt.planes!.subarray(p * px, (p + 1) * px), i * px);
-  });
-  const rgba = composite(
-    buf,
-    meta.width,
-    meta.height,
-    new Uint8Array(ch.channels.flatMap((c) => c.color)),
-    new Float32Array(ch.channels.flatMap((c) => [c.min, c.max])),
-    new Float32Array(ch.channels.map((c) => c.gamma)),
-    new Uint8Array(ch.channels.map((c) => (c.enabled ? 1 : 0))),
-    ch.invert,
-  );
-  const canvas = new OffscreenCanvas(meta.width, meta.height);
-  canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer as ArrayBuffer), meta.width, meta.height), 0, 0);
-  return canvas;
+interface Pixels {
+  data: Uint8Array;
+  w: number;
+  h: number;
 }
 
-async function ensureComposite(meta: AssetMeta, ch: ChannelState): Promise<Composite> {
-  const key = compositeKey(meta.id, ch);
-  const hit = composites.get(key);
-  if (hit) return hit;
-  const canvas = compositeCanvas(meta, ch);
-  const blob = await canvas.convertToBlob({ type: 'image/png' });
-  const c = { url: URL.createObjectURL(blob), canvas, key };
-  composites.set(key, c);
-  if (composites.size > MAX_CACHE) {
-    const oldest = composites.keys().next().value!;
-    URL.revokeObjectURL(composites.get(oldest)!.url);
-    composites.delete(oldest);
+/** Timings of the last pipeline runs (ms), for diagnostics: `pubfigTimings` in the console. */
+export const timings: { what: string; ms: number; w: number; h: number }[] = [];
+function timed<T>(what: string, w: number, h: number, f: () => T): T {
+  const t0 = performance.now();
+  const r = f();
+  timings.push({ what, ms: Math.round(performance.now() - t0), w, h });
+  if (timings.length > 50) timings.shift();
+  return r;
+}
+(globalThis as Record<string, unknown>).pubfigTimings = timings;
+
+/** Does this panel need the WASM pipeline (vs. showing the file directly)? */
+export function needsPipeline(item: ImageItem): boolean {
+  const rt = store.get(item.assetId);
+  if (!rt) return false;
+  if (rt.meta.kind === 'stack') return true;
+  return rt.meta.kind === 'raster' && !!item.adjust?.length;
+}
+
+export const previewStep = (meta: AssetMeta) => Math.max(1, Math.ceil(Math.max(meta.width, meta.height) / PREVIEW_MAX));
+
+function basePixels(rt: Runtime, ch: ChannelState | undefined, step: number): Pixels {
+  const meta = rt.meta;
+  const W = meta.width;
+  const H = meta.height;
+  const w = Math.ceil(W / step);
+  const h = Math.ceil(H / step);
+  if (meta.kind === 'stack') {
+    if (!ch) throw new Error('no channel settings');
+    const s = meta.stack!;
+    const px = W * H;
+    const n = ch.channels.length;
+    const buf = new Uint16Array(px * n);
+    ch.channels.forEach((c, i) => {
+      const p = planeIndex(s, c.index, Math.min(ch.z, s.slices - 1), Math.min(ch.t, s.frames - 1));
+      buf.set(rt.planes!.subarray(p * px, (p + 1) * px), i * px);
+    });
+    const data = timed('composite', w, h, () =>
+      composite(
+        buf,
+        W,
+        H,
+        new Uint8Array(ch.channels.flatMap((c) => c.color)),
+        new Float32Array(ch.channels.flatMap((c) => [c.min, c.max])),
+        new Float32Array(ch.channels.map((c) => c.gamma)),
+        new Uint8Array(ch.channels.map((c) => (c.enabled ? 1 : 0))),
+        ch.invert,
+        step,
+      ),
+    );
+    return { data, w, h };
   }
+  const c = new OffscreenCanvas(w, h);
+  const ctx = c.getContext('2d')!;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(rt.bitmap!, 0, 0, w, h);
+  return { data: new Uint8Array(ctx.getImageData(0, 0, w, h).data.buffer), w, h };
+}
+
+/** Channels composite + adjustments at 1/step resolution. */
+export function renderPixels(item: ImageItem, step: number): Pixels {
+  const rt = store.get(item.assetId);
+  if (!rt) throw new Error('image data missing');
+  const px = basePixels(rt, item.channels, step);
+  if (!item.adjust?.length) return px;
+  const r = timed('adjust', px.w, px.h, () => processImage(px.data, px.w, px.h, JSON.stringify(item.adjust), 1 / step));
+  const out = { data: r.data, w: r.width, h: r.height };
+  r.free();
+  return out;
+}
+
+function toCanvas(p: Pixels): OffscreenCanvas {
+  const c = new OffscreenCanvas(p.w, p.h);
+  c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(p.data.buffer as ArrayBuffer, p.data.byteOffset, p.data.length), p.w, p.h), 0, 0);
   return c;
+}
+
+interface Preview {
+  url: string;
+  key: string;
+}
+const previews = new Map<string, Preview>();
+/** Last preview shown per panel, so a panel keeps its image while a new one renders. */
+const shown = new Map<string, Preview>();
+/** Pending work, one entry per panel: a newer request replaces an older one (latest wins). */
+const queue = new Map<string, { item: ImageItem; key: string; step: number }>();
+let pumping = false;
+const MAX_CACHE = 40;
+
+const pipelineKey = (item: ImageItem, step: number) =>
+  `${item.assetId}|${step}|${JSON.stringify(item.channels ?? null)}|${JSON.stringify(item.adjust ?? null)}`;
+
+async function pump() {
+  if (pumping) return;
+  pumping = true;
+  try {
+    while (queue.size) {
+      const [itemId, job] = queue.entries().next().value!;
+      queue.delete(itemId);
+      if (!previews.has(job.key)) {
+        try {
+          const px = renderPixels(job.item, job.step);
+          const canvas = toCanvas(px);
+          const blob = await (async () => {
+            const t0 = performance.now();
+            const b = await canvas.convertToBlob({ type: 'image/png' });
+            timings.push({ what: 'encode', ms: Math.round(performance.now() - t0), w: px.w, h: px.h });
+            return b;
+          })();
+          previews.set(job.key, { url: URL.createObjectURL(blob), key: job.key });
+          while (previews.size > MAX_CACHE) {
+            const oldest = previews.keys().next().value!;
+            if ([...shown.values()].some((p) => p.key === oldest)) {
+              // keep displayed previews: move to the end
+              const v = previews.get(oldest)!;
+              previews.delete(oldest);
+              previews.set(oldest, v);
+              if (previews.size > MAX_CACHE * 2) break;
+              continue;
+            }
+            URL.revokeObjectURL(previews.get(oldest)!.url);
+            previews.delete(oldest);
+          }
+        } catch (e) {
+          console.error('preview failed', e);
+          continue;
+        }
+      }
+      shown.set(itemId, previews.get(job.key)!);
+      onChange();
+      // Let the UI breathe (and newer slider values arrive) between jobs.
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  } finally {
+    pumping = false;
+  }
 }
 
 // ---------- hrefs ----------
@@ -316,29 +436,25 @@ export interface ImageSource {
   h: number;
 }
 
-/** Synchronous preview href; kicks off compositing in the background if needed. */
+/** Synchronous preview href; queues pipeline work in the background if needed. */
 export function previewSource(item: ImageItem): ImageSource | null {
   const rt = store.get(item.assetId);
   if (!rt) return null;
-  const { width: w, height: h } = rt.meta;
-  if (rt.meta.kind !== 'stack') return rt.url ? { href: rt.url, x: 0, y: 0, w, h } : null;
-  if (!item.channels) return null;
-  const key = compositeKey(rt.meta.id, item.channels);
-  const hit = composites.get(key);
-  if (hit) return { href: hit.url, x: 0, y: 0, w, h };
-  if (!inflight.has(key)) {
-    inflight.add(key);
-    const snapshot = JSON.parse(JSON.stringify(item.channels)) as ChannelState;
-    // Defer so rapid slider changes coalesce.
-    setTimeout(() => {
-      ensureComposite(rt.meta, snapshot)
-        .then(() => onChange())
-        .catch((e) => console.error(e))
-        .finally(() => inflight.delete(key));
-    }, 0);
+  const [w, h] = processedDims(rt.meta, item.adjust);
+  if (!needsPipeline(item)) return rt.url ? { href: rt.url, x: 0, y: 0, w, h } : null;
+  if (rt.meta.kind === 'stack' && !item.channels) return null;
+  const step = previewStep(rt.meta);
+  const key = pipelineKey(item, step);
+  const hit = previews.get(key);
+  if (hit) {
+    shown.set(item.id, hit);
+    return { href: hit.url, x: 0, y: 0, w, h };
   }
-  // Show the last composite for this asset while the new one renders.
-  for (const c of [...composites.values()].reverse()) if (c.key.startsWith(rt.meta.id)) return { href: c.url, x: 0, y: 0, w, h };
+  queue.set(item.id, { item: JSON.parse(JSON.stringify(item)) as ImageItem, key, step });
+  setTimeout(pump, 0);
+  const last = shown.get(item.id);
+  if (last) return { href: last.url, x: 0, y: 0, w, h };
+  if (rt.meta.kind === 'raster' && rt.url) return { href: rt.url, x: 0, y: 0, w, h };
   return null;
 }
 
@@ -363,26 +479,23 @@ function cropBounds(crop: Rect, w: number, h: number): Rect {
   return { x, y, w: Math.max(1, x2 - x), h: Math.max(1, y2 - y) };
 }
 
-/** Self-contained (data URI) source for export, pre-cropped for small files. */
+/** Self-contained (data URI) source for export, full resolution, pre-cropped for small files. */
 export async function exportSource(item: ImageItem): Promise<ImageSource | null> {
   const rt = store.get(item.assetId);
   if (!rt) return null;
-  const { width: W, height: H, mime } = rt.meta;
+  const { mime } = rt.meta;
+  const [W, H] = processedDims(rt.meta, item.adjust);
   if (rt.meta.kind === 'svg') {
     return { href: `data:image/svg+xml;base64,${toBase64(rt.bytes)}`, x: 0, y: 0, w: W, h: H };
   }
   const b = cropBounds(item.crop, W, H);
   const full = b.x === 0 && b.y === 0 && b.w === W && b.h === H;
-  if (rt.meta.kind === 'raster' && full && (mime === 'image/png' || mime === 'image/jpeg')) {
+  const pipeline = needsPipeline(item);
+  if (!pipeline && full && (mime === 'image/png' || mime === 'image/jpeg')) {
     return { href: `data:${mime};base64,${toBase64(rt.bytes)}`, x: 0, y: 0, w: W, h: H };
   }
-  let src: OffscreenCanvas | ImageBitmap;
-  if (rt.meta.kind === 'stack') {
-    if (!item.channels) return null;
-    src = (await ensureComposite(rt.meta, item.channels)).canvas;
-  } else {
-    src = rt.bitmap!;
-  }
+  if (rt.meta.kind === 'stack' && !item.channels) return null;
+  const src: OffscreenCanvas | ImageBitmap = pipeline ? toCanvas(renderPixels(item, 1)) : rt.bitmap!;
   const c = new OffscreenCanvas(b.w, b.h);
   c.getContext('2d')!.drawImage(src, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h);
   return { href: await canvasToDataUri(c), ...b };

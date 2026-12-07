@@ -1,5 +1,6 @@
 // Pre-submission checks (journal rules) — run continuously, shown in the sidebar.
 
+import { describeOps, needsDisclosure } from './adjust';
 import { bbox } from './layout';
 import { MM_PER_IN, type Page, type Project } from './model';
 import { presetById } from './presets';
@@ -51,6 +52,10 @@ export function preflight(project: Project): Issue[] {
           else if (it.scaleBar.showText && it.scaleBar.fontPt < st.minFontPt)
             out.push({ level: 'error', pageIndex: pi, itemId: it.id, message: `Scale-bar text is ${it.scaleBar.fontPt} pt (minimum ${st.minFontPt} pt).` });
         }
+        if (needsDisclosure(it.adjust))
+          out.push({ level: 'info', pageIndex: pi, itemId: it.id, message: `${meta.name}: non-linear processing (${short(describeOps(it.adjust), 60)}) — describe it in the legend or methods.` });
+        if (it.rotation && it.rotation % 90 !== 0 && meta.kind !== 'svg')
+          out.push({ level: 'info', pageIndex: pi, itemId: it.id, message: `${meta.name}: rotated by ${it.rotation}° — raster exports resample the pixels.` });
         if (meta.kind === 'stack' && it.channels) {
           const on = it.channels.channels.filter((c) => c.enabled);
           const hasRed = on.some((c) => c.color[0] > 200 && c.color[1] < 80 && c.color[2] < 80);
@@ -65,4 +70,4 @@ export function preflight(project: Project): Issue[] {
 }
 
 const kind = (t: string) => ({ image: 'Image panel', text: 'Text', placeholder: 'Placeholder' })[t] ?? 'Shape';
-const short = (s: string) => (s.length > 24 ? s.slice(0, 22) + '…' : s);
+const short = (s: string, n = 24) => (s.length > n ? s.slice(0, n - 2) + '…' : s);

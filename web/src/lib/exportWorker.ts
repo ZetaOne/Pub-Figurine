@@ -29,8 +29,30 @@ self.onmessage = async (ev: MessageEvent) => {
     let result: unknown;
     switch (msg.op) {
       case 'pdf':
-        result = engine.toPdf(msg.pages, msg.title, msg.outlineText, msg.pdfa, new Uint16Array(msg.date));
+        result = engine.toPdf(msg.pages, msg.title, msg.outlineText, msg.pdfa, new Uint16Array(msg.date), msg.pdfx, msg.outputCondition);
         break;
+      case 'cmyk':
+        engine.setRenderingIntent(msg.intent);
+        if (msg.icc) result = engine.setCmykProfile(msg.icc);
+        else {
+          engine.clearCmykProfile();
+          result = '';
+        }
+        break;
+      case 'proof': {
+        // Render, convert to CMYK and back through the profile, return a PNG blob.
+        const png = engine.toRaster(msg.svg, msg.dpi, 'png', 'rgb', 'none');
+        const before = new Blob([png as BlobPart], { type: 'image/png' });
+        const bmp = await createImageBitmap(before);
+        const c = new OffscreenCanvas(bmp.width, bmp.height);
+        const ctx = c.getContext('2d')!;
+        ctx.drawImage(bmp, 0, 0);
+        const img = ctx.getImageData(0, 0, bmp.width, bmp.height);
+        img.data.set(engine.softProof(new Uint8Array(img.data.buffer)));
+        ctx.putImageData(img, 0, 0);
+        result = { before, after: await c.convertToBlob({ type: 'image/png' }) };
+        break;
+      }
       case 'raster':
         result = engine.toRaster(msg.svg, msg.dpi, msg.format, msg.color, msg.compression);
         break;

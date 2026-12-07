@@ -4,7 +4,7 @@
 // PDF / PNG / TIFF.
 
 import type { ImageSource } from './assets';
-import { computeLabels } from './layout';
+import { bbox, computeLabels } from './layout';
 import { CAP_HEIGHT, PT_TO_MM, type ImageItem, type Item, type Page, type Project, type ShapeItem, type TextItem } from './model';
 
 export interface RenderOptions {
@@ -84,6 +84,79 @@ export function formatLength(um: number): string {
   return `${+um.toFixed(3)} µm`;
 }
 
+// ---------- rich text: x^2, Ca^{2+}, H_{2}O, \\^ and \\_ for literals ----------
+
+export interface Run {
+  text: string;
+  script: 0 | 1 | -1; // 0 normal, 1 superscript, -1 subscript
+}
+
+/** Split a line into normal / superscript / subscript runs. */
+export function parseRich(line: string): Run[] {
+  const runs: Run[] = [];
+  let cur = '';
+  const push = (text: string, script: Run['script']) => {
+    if (!text) return;
+    const last = runs[runs.length - 1];
+    if (last && last.script === script) last.text += text;
+    else runs.push({ text, script });
+  };
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '\\' && (line[i + 1] === '^' || line[i + 1] === '_')) {
+      cur += line[++i];
+      continue;
+    }
+    if ((ch === '^' || ch === '_') && line[i + 1] === '{') {
+      const end = line.indexOf('}', i + 2);
+      if (end > 0) {
+        push(cur, 0);
+        cur = '';
+        push(line.slice(i + 2, end), ch === '^' ? 1 : -1);
+        i = end;
+        continue;
+      }
+    }
+    if (ch === '^') {
+      const m = /^[0-9+\-−]+/.exec(line.slice(i + 1));
+      if (m) {
+        push(cur, 0);
+        cur = '';
+        push(m[0], 1);
+        i += m[0].length;
+        continue;
+      }
+    }
+    cur += ch;
+  }
+  push(cur, 0);
+  return runs;
+}
+
+export const SCRIPT_SCALE = 0.7;
+const SUP_SHIFT = 0.33;
+const SUB_SHIFT = 0.18;
+
+/** Text runs as SVG tspans (inside a positioned line tspan). */
+function richSpans(line: string, fsMm: number): string {
+  const runs = parseRich(line);
+  if (!runs.length) return ' ';
+  let shift = 0;
+  let out = '';
+  for (const r of runs) {
+    const target = r.script === 1 ? -SUP_SHIFT * fsMm : r.script === -1 ? SUB_SHIFT * fsMm : 0;
+    const dy = target - shift;
+    shift = target;
+    const size = r.script ? ` font-size="${n(fsMm * SCRIPT_SCALE)}"` : '';
+    if (!dy && !size) out += esc(r.text);
+    else out += `<tspan${dy ? ` dy="${n(dy)}"` : ''}${size}>${esc(r.text)}</tspan>`;
+  }
+  return out;
+}
+
+/** Text with markup removed (for accessibility / search). */
+export const plainText = (s: string) => s.split('\n').map((l) => parseRich(l).map((r) => r.text).join('')).join('\n');
+
 function renderText(it: TextItem, project: Project): string {
   const fs = it.sizePt * PT_TO_MM;
   const lines = it.text.split('\n');
@@ -92,13 +165,13 @@ function renderText(it: TextItem, project: Project): string {
     const cx = it.x + it.w / 2, cy = it.y + it.h / 2;
     const total = lines.length * fs * LINE_HEIGHT;
     const tsp = lines
-      .map((l, i) => `<tspan x="${n(cx)}" y="${n(cy - total / 2 + fs * TEXT_ASCENT + i * fs * LINE_HEIGHT)}">${esc(l) || ' '}</tspan>`)
+      .map((l, i) => `<tspan x="${n(cx)}" y="${n(cy - total / 2 + fs * TEXT_ASCENT + i * fs * LINE_HEIGHT)}">${richSpans(l, fs)}</tspan>`)
       .join('');
     return `<text transform="rotate(-90 ${n(cx)} ${n(cy)})" ${attrs.replace(/text-anchor="[^"]*"/, 'text-anchor="middle"')}>${tsp}</text>`;
   }
   const ax = it.align === 'start' ? it.x : it.align === 'middle' ? it.x + it.w / 2 : it.x + it.w;
   const tsp = lines
-    .map((l, i) => `<tspan x="${n(ax)}" y="${n(it.y + fs * TEXT_ASCENT + i * fs * LINE_HEIGHT)}">${esc(l) || ' '}</tspan>`)
+    .map((l, i) => `<tspan x="${n(ax)}" y="${n(it.y + fs * TEXT_ASCENT + i * fs * LINE_HEIGHT)}">${richSpans(l, fs)}</tspan>`)
     .join('');
   return `<text ${attrs}>${tsp}</text>`;
 }
@@ -128,6 +201,13 @@ function renderShape(it: ShapeItem): string {
 }
 
 export function renderItem(it: Item, project: Project, page: Page, opts: RenderOptions): string {
+  const body = renderItemBody(it, project, page, opts);
+  const deg = it.rotation ?? 0;
+  if (!deg || !body) return body;
+  return `<g transform="rotate(${n(deg)} ${n(it.x + it.w / 2)} ${n(it.y + it.h / 2)})">${body}</g>`;
+}
+
+function renderItemBody(it: Item, project: Project, page: Page, opts: RenderOptions): string {
   switch (it.type) {
     case 'image':
       return renderImage(it, project, page, opts);
@@ -153,14 +233,15 @@ export function renderLabels(page: Page, project: Project, mode: RenderOptions['
     if (!text) continue;
     // Empty placeholders keep their letter (so lettering is stable) but print nothing.
     if (mode === 'export' && it.type === 'placeholder') continue;
+    const b = bbox(it);
     let x: number, y: number, color: string;
     if (st.labelPosition === 'inside') {
-      x = it.x + 1.2 + st.labelOffsetMm.x;
-      y = it.y + 1.2 + fs * CAP_HEIGHT + st.labelOffsetMm.y;
+      x = b.x + 1.2 + st.labelOffsetMm.x;
+      y = b.y + 1.2 + fs * CAP_HEIGHT + st.labelOffsetMm.y;
       color = st.labelInsideColor;
     } else {
-      x = it.x + st.labelOffsetMm.x;
-      y = it.y - 1.0 + st.labelOffsetMm.y;
+      x = b.x + st.labelOffsetMm.x;
+      y = b.y - 1.0 + st.labelOffsetMm.y;
       color = st.labelColor;
     }
     out += `<text x="${n(x)}" y="${n(y)}" fill="${esc(color)}" ${fontAttrs(st.fontFamily, st.labelSizePt, st.labelBold, false)}>${esc(text)}</text>`;
@@ -195,9 +276,13 @@ export function measureText(it: Pick<TextItem, 'text' | 'sizePt' | 'bold' | 'ita
   let w = 0;
   if (measureCtx) {
     measureCtx.font = `${it.italic ? 'italic ' : ''}${it.bold ? 'bold ' : ''}${px}px '${family}'`;
-    for (const l of lines) w = Math.max(w, measureCtx.measureText(l).width);
+    for (const l of lines) {
+      let lw = 0;
+      for (const r of parseRich(l)) lw += measureCtx.measureText(r.text).width * (r.script ? SCRIPT_SCALE : 1);
+      w = Math.max(w, lw);
+    }
   } else {
-    w = Math.max(...lines.map((l) => l.length)) * px * 0.55;
+    w = Math.max(...lines.map((l) => plainText(l).length)) * px * 0.55;
   }
   const fs = it.sizePt * PT_TO_MM;
   return { w: (w / px) * fs, h: fs * (TEXT_ASCENT + 0.25 + (lines.length - 1) * LINE_HEIGHT) };

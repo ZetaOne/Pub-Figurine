@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { defaultExportOptions, pixelSize, runExportJob, type ExportOptions } from '../lib/exporter';
+  import { BUNDLED, colour, type Intent } from '../lib/colour.svelte';
+  import { defaultExportOptions, pixelSize, runExportJob, softProof, type ExportOptions } from '../lib/exporter';
   import { preflight } from '../lib/preflight';
   import { editor } from '../lib/store.svelte';
 
@@ -27,6 +28,50 @@
   $effect(() => {
     if (o.format === 'png' && o.color === 'cmyk') o.color = 'rgb';
   });
+  const usesCmyk = $derived((o.format === 'pdf' && o.pdfx) || (o.format === 'tiff' && o.color === 'cmyk'));
+
+  let proofUrl = $state<{ before: string; after: string } | null>(null);
+  let proofing = $state(false);
+  let iccInput = $state<HTMLInputElement>();
+  async function proof() {
+    proofing = true;
+    error = '';
+    try {
+      clearProof();
+      proofUrl = await softProof($state.snapshot(editor.page) as typeof editor.page, $state.snapshot(editor.project) as typeof editor.project);
+    } catch (e) {
+      error = (e as Error).message;
+    } finally {
+      proofing = false;
+    }
+  }
+  function clearProof() {
+    if (proofUrl) {
+      URL.revokeObjectURL(proofUrl.before);
+      URL.revokeObjectURL(proofUrl.after);
+    }
+    proofUrl = null;
+  }
+  async function uploadIcc(e: Event) {
+    const f = (e.currentTarget as HTMLInputElement).files?.[0];
+    if (!f) return;
+    error = '';
+    try {
+      await colour.loadCustom(f);
+      clearProof();
+    } catch (err) {
+      error = `That profile can't be used: ${(err as Error).message}`;
+    }
+    (e.currentTarget as HTMLInputElement).value = '';
+  }
+  function setProfile(id: string) {
+    colour.set(id, colour.intent);
+    clearProof();
+  }
+  function setIntent(i: Intent) {
+    colour.set(colour.profile, i);
+    clearProof();
+  }
 
   async function go() {
     error = '';
@@ -62,7 +107,15 @@
 
     {#if o.format === 'pdf'}
       <label class="row"><input type="checkbox" bind:checked={o.outlineText} /> Convert text to outlines</label>
-      <label class="row"><input type="checkbox" bind:checked={o.pdfa} /> PDF/A-2b (archival)</label>
+      <div class="row">
+        <span>Standard</span>
+        <label><input type="radio" checked={!o.pdfa && !o.pdfx} onchange={() => ((o.pdfa = false), (o.pdfx = false))} /> Plain PDF</label>
+        <label><input type="radio" checked={o.pdfa && !o.pdfx} onchange={() => ((o.pdfa = true), (o.pdfx = false))} /> PDF/A-2b (archival)</label>
+        <label><input type="radio" checked={o.pdfx} onchange={() => ((o.pdfx = true), (o.pdfa = false))} /> PDF/X-4 (print)</label>
+      </div>
+      {#if o.pdfx}
+        <p class="note">PDF/X-4: colours stay ICC-tagged sRGB and the print condition below is attached as the output intent; the printer converts to CMYK. Written to the PDF/X-4 rules, but not certified — run a preflight in Acrobat if your printer requires it.</p>
+      {/if}
     {/if}
 
     {#if raster}
@@ -89,13 +142,43 @@
           <label><input type="radio" bind:group={o.compression} value="none" /> None</label>
         </div>
       {/if}
-      {#if o.color === 'cmyk'}
-        <p class="note">CMYK uses a simple device conversion (no ICC profile). Colours, especially bright greens and blues, will shift — check the result.</p>
-      {/if}
+
       <p class="size">
         {#each sizes as [w, h], i (i)}{w} × {h} px{i < sizes.length - 1 ? ', ' : ''}{/each}
         {#if megapixels > 100}<b class="warn"> — very large; may fail in the browser.</b>{/if}
       </p>
+    {/if}
+
+    {#if usesCmyk}
+      <fieldset class="colour">
+        <legend>CMYK colour profile</legend>
+        <div class="row">
+          <select value={colour.profile} onchange={(e) => setProfile((e.currentTarget as HTMLSelectElement).value)} aria-label="CMYK profile">
+            {#each BUNDLED as b (b.id)}<option value={b.id}>{b.label}</option>{/each}
+            {#if colour.hasCustom}<option value="custom">{colour.customName} (yours)</option>{/if}
+          </select>
+          <button onclick={() => iccInput?.click()} title="Use the .icc/.icm profile your printer or journal gave you">Load profile…</button>
+          <input bind:this={iccInput} type="file" accept=".icc,.icm" hidden onchange={uploadIcc} />
+        </div>
+        <div class="row">
+          <span>Intent</span>
+          <select value={colour.intent} onchange={(e) => setIntent((e.currentTarget as HTMLSelectElement).value as Intent)} aria-label="Rendering intent">
+            <option value="relative">Relative colorimetric (default)</option>
+            <option value="perceptual">Perceptual</option>
+            <option value="saturation">Saturation</option>
+            <option value="absolute">Absolute colorimetric</option>
+          </select>
+          <button onclick={proof} disabled={proofing}>{proofing ? 'Proofing…' : 'Soft-proof page'}</button>
+        </div>
+        {#if colour.description}<p class="muted small">Loaded: {colour.description}</p>{/if}
+        {#if colour.error}<p class="warn">{colour.error}</p>{/if}
+        {#if proofUrl}
+          <div class="proof">
+            <figure><figcaption>Screen (sRGB)</figcaption><img src={proofUrl.before} alt="The page as shown on screen" /></figure>
+            <figure><figcaption>Printed (simulated)</figcaption><img src={proofUrl.after} alt="Soft proof of the page in CMYK" /></figure>
+          </div>
+        {/if}
+      </fieldset>
     {/if}
 
     {#if errors.length}
@@ -160,6 +243,39 @@
   }
   .dpi {
     width: 72px;
+  }
+  .colour {
+    border: 1px solid var(--border, #e5e7eb);
+    border-radius: 6px;
+    margin: 10px 0;
+    padding: 4px 10px 8px;
+  }
+  .colour legend {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .colour select {
+    max-width: 330px;
+  }
+  .small {
+    font-size: 11px;
+    margin: 2px 0;
+  }
+  .proof {
+    display: flex;
+    gap: 8px;
+  }
+  .proof figure {
+    margin: 0;
+    flex: 1;
+  }
+  .proof figcaption {
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .proof img {
+    width: 100%;
+    border: 1px solid var(--border, #e5e7eb);
   }
   .size {
     font-size: 12px;

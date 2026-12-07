@@ -2,6 +2,8 @@
 // points. The project is plain JSON (assets are stored separately, keyed by the
 // SHA-256 of their bytes), so it is deterministic, diffable and versioned.
 
+import type { AdjustOp } from './adjust';
+
 export const FORMAT = 'pub-figurine';
 export const FORMAT_VERSION = 1;
 
@@ -71,6 +73,8 @@ interface Base {
   w: number;
   h: number;
   locked?: boolean;
+  /** Clockwise rotation in degrees about the item's centre. */
+  rotation?: number;
 }
 
 export interface ImageItem extends Base {
@@ -90,6 +94,8 @@ export interface ImageItem extends Base {
   pixelated: boolean;
   /** Override pixel size in µm/px (else taken from asset metadata). */
   umPerPx?: number;
+  /** Non-destructive image operations, applied in order (see adjust.ts). */
+  adjust?: AdjustOp[];
 }
 
 export interface PlaceholderItem extends Base {

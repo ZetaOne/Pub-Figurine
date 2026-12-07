@@ -10,6 +10,7 @@
   import { PRESET_GROUPS, PRESETS } from '../lib/presets';
   import { umPerPxOf } from '../lib/render';
   import { editor } from '../lib/store.svelte';
+  import AdjustEditor from './AdjustEditor.svelte';
   import ChannelEditor from './ChannelEditor.svelte';
   import NumField from './NumField.svelte';
 
@@ -147,6 +148,15 @@
         <NumField label="W" unit="mm" bind:value={one.w} min={one.type === 'line' || one.type === 'arrow' ? undefined : 0.5} />
         <NumField label="H" unit="mm" bind:value={one.h} min={one.type === 'line' || one.type === 'arrow' ? undefined : 0.5} />
       </div>
+      {#if one.type !== 'line' && one.type !== 'arrow'}
+        <div class="grid2">
+          <NumField label="Rotate" unit="°" value={one.rotation ?? 0} min={-180} max={180} step={1} onset={(v) => (one.rotation = v || undefined)} title="Clockwise rotation about the centre (or drag the round handle)" />
+          <div class="btns">
+            <button class="small" title="Rotate 90° anticlockwise" onclick={() => { one.rotation = (((one.rotation ?? 0) - 90 + 540) % 360) - 180 || undefined; commit(); }}>⟲ 90°</button>
+            <button class="small" title="Rotate 90° clockwise" onclick={() => { one.rotation = (((one.rotation ?? 0) + 90 + 540) % 360) - 180 || undefined; commit(); }}>⟳ 90°</button>
+          </div>
+        </div>
+      {/if}
       <label class="check"><input type="checkbox" bind:checked={one.locked} onchange={commit} /> Lock position</label>
     </section>
 
@@ -259,6 +269,13 @@
           </section>
         {/if}
 
+        {#if info.meta.kind !== 'svg'}
+          <section>
+            <h3>Adjust &amp; filters</h3>
+            <AdjustEditor item={one} />
+          </section>
+        {/if}
+
         {#if info.meta.kind === 'stack' && one.channels}
           <section>
             <h3>Channels</h3>
@@ -280,6 +297,7 @@
       <section>
         <h3>Text</h3>
         <textarea bind:this={textArea} rows="3" bind:value={one.text} oninput={() => fitText(one)} onchange={commit}></textarea>
+        <p class="note">Superscript: <code>µm^2</code>, <code>Ca^&#123;2+&#125;</code> · subscript: <code>H_&#123;2&#125;O</code> · literal: <code>\^</code></p>
         <div class="grid2">
           <NumField label="Size" unit="pt" bind:value={one.sizePt} min={1} step={0.5} onset={(v) => { one.sizePt = v; fitText(one); }} />
           <input type="color" bind:value={one.color} onchange={commit} />

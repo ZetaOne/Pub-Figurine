@@ -1,6 +1,6 @@
 // Higher-level editing operations used by the inspector and menus.
 
-import { getAsset } from './assets';
+import { getAsset, sourceSize } from './assets';
 import { arrangeInGrid, gridCells, makePlaceholders, readingOrder, unionBox, type GridSpec } from './layout';
 import { PT_TO_MM, uid, type ImageItem, type Item, type PlaceholderItem, type TextItem } from './model';
 import { presetById } from './presets';
@@ -197,7 +197,7 @@ export function fitToCrop(it: ImageItem) {
 }
 
 export function resetCrop(it: ImageItem) {
-  const meta = getAsset(it.assetId)?.meta;
+  const meta = sourceSize(it);
   if (!meta) return;
   it.crop = { x: 0, y: 0, w: meta.width, h: meta.height };
   it.h = it.w * (meta.height / meta.width);

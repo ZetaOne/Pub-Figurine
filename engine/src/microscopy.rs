@@ -178,8 +178,9 @@ pub fn composite(
     gammas: &[f32],
     enabled: &[u8],
     invert: bool,
+    step: u32,
 ) -> Result<Vec<u8>, JsValue> {
-    composite_core(planes, w, h, colors, ranges, gammas, enabled, invert).map_err(|e| JsValue::from_str(&e))
+    composite_core(planes, w, h, colors, ranges, gammas, enabled, invert, step).map_err(|e| JsValue::from_str(&e))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -192,13 +193,18 @@ pub fn composite_core(
     gammas: &[f32],
     enabled: &[u8],
     invert: bool,
+    step: u32,
 ) -> Result<Vec<u8>, String> {
     let px = (w as usize) * (h as usize);
+    // `step` > 1 samples every step-th pixel (nearest) for fast previews.
+    let step = step.max(1) as usize;
+    let (ow, oh) = ((w as usize).div_ceil(step), (h as usize).div_ceil(step));
+    let opx = ow * oh;
     let n = enabled.len();
     if planes.len() < px * n || colors.len() < n * 3 || ranges.len() < n * 2 || gammas.len() < n {
         return Err("composite: argument lengths do not match".into());
     }
-    let mut acc = vec![0f32; px * 3];
+    let mut acc = vec![0f32; opx * 3];
     for c in 0..n {
         if enabled[c] == 0 {
             continue;
@@ -220,18 +226,21 @@ pub fn composite_core(
             colors[c * 3 + 2] as f32,
         ];
         let plane = &planes[c * px..(c + 1) * px];
-        for (i, &v) in plane.iter().enumerate() {
-            let t = lut[v as usize];
-            if t > 0.0 {
-                let o = i * 3;
-                acc[o] += t * col[0];
-                acc[o + 1] += t * col[1];
-                acc[o + 2] += t * col[2];
+        for oy in 0..oh {
+            let row = &plane[oy * step * w as usize..];
+            for ox in 0..ow {
+                let t = lut[row[ox * step] as usize];
+                if t > 0.0 {
+                    let o = (oy * ow + ox) * 3;
+                    acc[o] += t * col[0];
+                    acc[o + 1] += t * col[1];
+                    acc[o + 2] += t * col[2];
+                }
             }
         }
     }
-    let mut out = vec![255u8; px * 4];
-    for i in 0..px {
+    let mut out = vec![255u8; opx * 4];
+    for i in 0..opx {
         for k in 0..3 {
             let v = acc[i * 3 + k].min(255.0);
             out[i * 4 + k] = if invert { (255.0 - v) as u8 } else { v as u8 };

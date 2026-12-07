@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import Canvas from './components/Canvas.svelte';
   import ExportDialog from './components/ExportDialog.svelte';
+  import ScriptPanel from './components/ScriptPanel.svelte';
   import Inspector from './components/Inspector.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import { addShape, newText } from './lib/actions';
@@ -14,6 +15,7 @@
   let ready = $state(false);
   let fatal = $state('');
   let showExport = $state(false);
+  let showPython = $state(false);
   let showAbout = $state(false);
   let engineVersion = $state('');
   let canvas = $state<Canvas>();
@@ -120,7 +122,7 @@
   <div class="app">
     <header>
       <div class="brand">
-        <svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true"><rect x="1" y="1" width="6" height="6" fill="#2563eb" /><rect x="9" y="1" width="6" height="6" fill="#16a34a" /><rect x="1" y="9" width="14" height="6" fill="#db2777" /></svg>
+        <img src={`${import.meta.env.BASE_URL}logo.svg`} width="26" height="26" alt="" />
         <input class="title" bind:value={editor.project.name} onchange={() => editor.commit()} aria-label="Figure name" />
       </div>
       <div class="group">
@@ -149,6 +151,7 @@
       </div>
       <div class="spacer"></div>
       <span class="save {editor.saveState}" title="Your work is autosaved in this browser">{editor.saveState === 'saved' ? '✓ Saved locally' : editor.saveState === 'saving' ? 'Saving…' : '•'}</span>
+      <button onclick={() => (showPython = !showPython)} class:active={showPython} title="Python scripting (numpy, scikit-image, matplotlib…)">Python</button>
       <button class="primary" onclick={() => (showExport = true)} title="Export (Ctrl+E)">Export</button>
       <button class="icon" onclick={() => (showAbout = true)} title="About">?</button>
     </header>
@@ -189,6 +192,7 @@
 />
 
 {#if showExport}<ExportDialog onclose={() => (showExport = false)} />{/if}
+{#if showPython}<ScriptPanel onclose={() => (showPython = false)} />{/if}
 
 {#if showAbout}
   <div class="backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && (showAbout = false)}>

@@ -114,10 +114,25 @@ export function snapValue(v: number, axis: 'x' | 'y', page: Page, exclude: Set<s
 }
 
 /** Normalised bounding box (lines/arrows may have negative w/h). */
-export function bbox(it: Rect): Rect {
+/** Axis-aligned bounding box, including the item's rotation (if any). */
+export function bbox(it: Rect & { rotation?: number }): Rect {
   const x = Math.min(it.x, it.x + it.w);
   const y = Math.min(it.y, it.y + it.h);
-  return { x, y, w: Math.abs(it.w), h: Math.abs(it.h) };
+  const w = Math.abs(it.w), h = Math.abs(it.h);
+  const deg = it.rotation ?? 0;
+  if (!deg) return { x, y, w, h };
+  const a = (deg * Math.PI) / 180;
+  const c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
+  const rw = w * c + h * s, rh = w * s + h * c;
+  return { x: x + w / 2 - rw / 2, y: y + h / 2 - rh / 2, w: rw, h: rh };
+}
+
+/** Rotate point (px, py) by `deg` (clockwise, SVG convention) about (cx, cy). */
+export function rotatePoint(px: number, py: number, cx: number, cy: number, deg: number): [number, number] {
+  const a = (deg * Math.PI) / 180;
+  const c = Math.cos(a), s = Math.sin(a);
+  const dx = px - cx, dy = py - cy;
+  return [cx + dx * c - dy * s, cy + dx * s + dy * c];
 }
 
 export function unionBox(rs: Rect[]): Rect {

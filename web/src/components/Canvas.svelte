@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { previewSource, getAsset } from '../lib/assets';
-  import { bbox, snapRect, snapValue, unionBox, type Guide } from '../lib/layout';
+  import { previewSource, sourceSize } from '../lib/assets';
+  import { bbox, rotatePoint, snapRect, snapValue, unionBox, type Guide } from '../lib/layout';
   import type { ImageItem, Item, Rect } from '../lib/model';
   import { renderPage } from '../lib/render';
   import { editor } from '../lib/store.svelte';
@@ -54,7 +54,24 @@
     | { kind: 'move'; start: { x: number; y: number }; orig: Map<string, { x: number; y: number }>; moved: boolean; clicked: string }
     | { kind: 'resize'; id: string; handle: string; start: { x: number; y: number }; orig: Item; moved: boolean }
     | { kind: 'pan-crop'; id: string; start: { x: number; y: number }; orig: Rect; moved: boolean }
-    | { kind: 'marquee'; start: { x: number; y: number }; additive: boolean; base: string[] };
+    | { kind: 'marquee'; start: { x: number; y: number }; additive: boolean; base: string[] }
+    | { kind: 'rotate'; id: string; orig: number; moved: boolean };
+
+  const rot = (it: Item) => (it.type === 'line' || it.type === 'arrow' ? 0 : (it.rotation ?? 0));
+  const centre = (it: { x: number; y: number; w: number; h: number }) => ({ x: it.x + it.w / 2, y: it.y + it.h / 2 });
+  /** SVG transform that rotates an item's local frame into page space. */
+  const rotT = (it: Item) => {
+    const d = rot(it);
+    if (!d) return undefined;
+    const c = centre(it);
+    return `rotate(${d} ${c.x} ${c.y})`;
+  };
+
+  function onRotateDown(e: PointerEvent, it: Item) {
+    e.stopPropagation();
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    drag = { kind: 'rotate', id: it.id, orig: it.rotation ?? 0, moved: false };
+  }
   let drag: Drag | null = null;
 
   function onItemDown(e: PointerEvent, it: Item) {
@@ -115,12 +132,25 @@
       resize(drag, p, tol, e.shiftKey);
     } else if (drag.kind === 'pan-crop') {
       const it = editor.item(drag.id) as ImageItem | undefined;
-      const meta = it && getAsset(it.assetId)?.meta;
+      const meta = it && sourceSize(it);
       if (!it || !meta) return;
       drag.moved = true;
       const kx = drag.orig.w / it.w, ky = drag.orig.h / it.h;
-      it.crop.x = clamp(drag.orig.x - (p.x - drag.start.x) * kx, 0, meta.width - drag.orig.w);
-      it.crop.y = clamp(drag.orig.y - (p.y - drag.start.y) * ky, 0, meta.height - drag.orig.h);
+      // Pointer movement in the panel's own (possibly rotated) frame.
+      const [ddx, ddy] = rotatePoint(p.x - drag.start.x, p.y - drag.start.y, 0, 0, -rot(it));
+      it.crop.x = clamp(drag.orig.x - ddx * kx, 0, meta.width - drag.orig.w);
+      it.crop.y = clamp(drag.orig.y - ddy * ky, 0, meta.height - drag.orig.h);
+    } else if (drag.kind === 'rotate') {
+      const it = editor.item(drag.id);
+      if (!it) return;
+      drag.moved = true;
+      const c = centre(it);
+      let a = (Math.atan2(p.y - c.y, p.x - c.x) * 180) / Math.PI + 90;
+      a = e.shiftKey ? Math.round(a / 15) * 15 : Math.round(a);
+      // Snap gently to the right angles.
+      for (const t of [-180, -90, 0, 90, 180, 270]) if (Math.abs(a - t) <= 2) a = t;
+      a = ((((a + 180) % 360) + 360) % 360) - 180;
+      it.rotation = a === -180 ? 180 : a;
     } else if (drag.kind === 'marquee') {
       const r = { x: Math.min(p.x, drag.start.x), y: Math.min(p.y, drag.start.y), w: Math.abs(p.x - drag.start.x), h: Math.abs(p.y - drag.start.y) };
       marquee = r;
@@ -177,6 +207,13 @@
       }
       return;
     }
+    const deg = rot(o);
+    if (deg) {
+      // Work in the item's unrotated frame (no snapping); the opposite side stays put.
+      const oc = centre(o);
+      [p.x, p.y] = rotatePoint(p.x, p.y, oc.x, oc.y, -deg);
+      tol = -1;
+    }
     let x1 = o.x, y1 = o.y, x2 = o.x + o.w, y2 = o.y + o.h;
     const h = d.handle;
     if (h.includes('w')) x1 = snap(p.x, 'x');
@@ -202,7 +239,7 @@
     }
     if (it.type === 'image' && !keepAspect && o.type === 'image') {
       // Edge drag on an image = move the window edge (constant px per mm).
-      const meta = getAsset(it.assetId)?.meta;
+      const meta = sourceSize(it);
       if (meta) {
         const kx = o.crop.w / o.w, ky = o.crop.h / o.h;
         let cx = o.crop.x + (x1 - o.x) * kx;
@@ -215,6 +252,12 @@
         if (cy2 > meta.height) { y2 -= (cy2 - meta.height) / ky; cy2 = meta.height; }
         it.crop = { x: cx, y: cy, w: cx2 - cx, h: cy2 - cy };
       }
+    }
+    if (deg) {
+      const oc = centre(o);
+      const [cx, cy] = rotatePoint((x1 + x2) / 2, (y1 + y2) / 2, oc.x, oc.y, deg);
+      const w = x2 - x1, hh = y2 - y1;
+      x1 = cx - w / 2; y1 = cy - hh / 2; x2 = x1 + w; y2 = y1 + hh;
     }
     it.x = x1; it.y = y1; it.w = x2 - x1; it.h = y2 - y1;
     if (it.type === 'text') it.w = Math.max(it.w, 1);
@@ -229,10 +272,14 @@
     if (editor.cropMode && editor.selection.length === 1) {
       const it = editor.selected[0];
       if (it?.type !== 'image') return;
-      const meta = getAsset(it.assetId)?.meta;
+      const meta = sourceSize(it);
       if (!meta) return;
       e.preventDefault();
       const p = toMm(e);
+      if (it.rotation) {
+        const c = centre(it);
+        [p.x, p.y] = rotatePoint(p.x, p.y, c.x, c.y, -it.rotation);
+      }
       const f = Math.exp(e.deltaY * 0.001);
       const c = it.crop;
       const maxF = Math.min(meta.width / c.w, meta.height / c.h);
@@ -336,10 +383,11 @@
             <rect
               class="hit"
               class:crop={editor.cropMode && sel.has(it.id) && it.type === 'image'}
-              x={b.x}
-              y={b.y}
-              width={b.w}
-              height={b.h}
+              x={rot(it) ? it.x : b.x}
+              y={rot(it) ? it.y : b.y}
+              width={rot(it) ? it.w : b.w}
+              height={rot(it) ? it.h : b.h}
+              transform={rotT(it)}
               onpointerdown={(e) => onItemDown(e, it)}
               ondblclick={() => dblclick(it)}
               role="presentation"
@@ -351,8 +399,30 @@
         {/each}
         {#each editor.selected as it (it.id)}
           {@const b = bbox(it)}
-          <rect class="sel" x={b.x} y={b.y} width={b.w} height={b.h} stroke-width={1.5 / scale} />
+          {#if rot(it)}
+            <rect class="sel" x={it.x} y={it.y} width={it.w} height={it.h} transform={rotT(it)} stroke-width={1.5 / scale} />
+            <rect class="sel faint" x={b.x} y={b.y} width={b.w} height={b.h} stroke-width={0.75 / scale} />
+          {:else}
+            <rect class="sel" x={b.x} y={b.y} width={b.w} height={b.h} stroke-width={1.5 / scale} />
+          {/if}
           {#if editor.selection.length === 1 && !it.locked}
+            {#if it.type !== 'line' && it.type !== 'arrow' && !editor.cropMode}
+              <g transform={rotT(it)}>
+                <line class="rotline" x1={it.x + it.w / 2} y1={it.y} x2={it.x + it.w / 2} y2={it.y - 18 / scale} stroke-width={1 / scale} />
+                <circle
+                  class="handle rot"
+                  cx={it.x + it.w / 2}
+                  cy={it.y - 18 / scale}
+                  r={handleMm / 2}
+                  stroke-width={1 / scale}
+                  onpointerdown={(e) => onRotateDown(e, it)}
+                  role="presentation"
+                >
+                  <title>Rotate (Shift: 15° steps)</title>
+                </circle>
+              </g>
+            {/if}
+            <g transform={rotT(it)}>
             {#each handlesFor(it) as h (h.id)}
               <rect
                 class="handle"
@@ -366,6 +436,7 @@
                 role="presentation"
               />
             {/each}
+            </g>
           {/if}
         {/each}
         {#each guides as g, i (i)}
@@ -441,6 +512,17 @@
   .handle {
     fill: white;
     stroke: var(--accent);
+  }
+  .handle.rot {
+    cursor: grab;
+  }
+  .sel.faint {
+    stroke-dasharray: 2 2;
+    opacity: 0.5;
+  }
+  .rotline {
+    stroke: var(--accent);
+    pointer-events: none;
   }
   .guide {
     stroke: #ec4899;

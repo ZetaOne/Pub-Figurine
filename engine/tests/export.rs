@@ -1,6 +1,6 @@
 //! Native smoke tests for the export pipeline (run with `cargo test`).
 
-use pubfig_engine::{auto_range, composite_core as composite, Engine};
+use pubfig_engine::{auto_range, composite_core as composite, process_core, Engine, PdfOptions};
 
 fn engine() -> Engine {
     let mut e = Engine::new();
@@ -24,7 +24,7 @@ const SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="89mm" heigh
 
 #[test]
 fn pdf_has_page_size_and_embedded_font() {
-    let pdf = engine().to_pdf_core(&[SVG.into(), SVG.into()], "t", false, false, &[]).unwrap();
+    let pdf = engine().to_pdf_core(&[SVG.into(), SVG.into()], "t", &PdfOptions::default()).unwrap();
     assert!(pdf.starts_with(b"%PDF-"));
     let s = String::from_utf8_lossy(&pdf);
     // 89 mm = 252.28 pt
@@ -34,7 +34,7 @@ fn pdf_has_page_size_and_embedded_font() {
 
 #[test]
 fn pdf_a_validates() {
-    let pdf = engine().to_pdf_core(&[SVG.into()], "t", false, true, &[2026, 12, 7, 17, 30, 0]).unwrap();
+    let pdf = engine().to_pdf_core(&[SVG.into()], "t", &PdfOptions { pdfa: true, date_utc: vec![2026, 12, 7, 17, 30, 0], ..Default::default() }).unwrap();
     assert!(pdf.starts_with(b"%PDF-"));
 }
 
@@ -74,6 +74,7 @@ fn composite_two_channels() {
         &[1.0, 1.0],
         &[1, 1],
         false,
+        1,
     )
     .unwrap();
     assert_eq!(&rgba[0..4], &[0, 255, 0, 255]); // only green channel is on
@@ -110,7 +111,7 @@ fn nested_crop_with_data_uri_image() {
     r.next_frame(&mut px).unwrap();
     let mid = (37 * 75 + 37) * 3;
     assert_eq!(&px[mid..mid + 3], &[0, 255, 0], "cropped to green pixel");
-    let pdf = e.to_pdf_core(&[svg], "t", false, false, &[]).unwrap();
+    let pdf = e.to_pdf_core(&[svg], "t", &PdfOptions::default()).unwrap();
     assert!(String::from_utf8_lossy(&pdf).contains("/Image"), "image embedded in PDF");
 }
 
@@ -125,5 +126,110 @@ mod base64_lite {
             }
         }
         s
+    }
+}
+
+fn fogra39() -> Vec<u8> {
+    std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../web/public/icc/FOGRA39L_coated.icc")).expect("icc present")
+}
+
+#[test]
+fn cmyk_tiff_uses_icc_and_embeds_profile() {
+    let mut e = engine();
+    let desc = e.set_cmyk_profile_core(fogra39()).unwrap();
+    assert!(!desc.is_empty());
+    let tif = e.to_raster_core(SVG, 72.0, "tiff", "cmyk", "lzw").unwrap();
+    // ICC tag 34675 = 0x8773 (little-endian tag id in IFD)
+    assert!(tif.windows(2).any(|w| w == [0x73, 0x87]), "ICC tag present");
+    let icc = fogra39();
+    assert!(tif.windows(64).any(|w| w == &icc[128..192]), "profile bytes embedded");
+}
+
+#[test]
+fn rgb_profile_rejected_as_cmyk() {
+    let mut e = engine();
+    let mut fake = fogra39();
+    fake[16..20].copy_from_slice(b"RGB ");
+    assert!(e.set_cmyk_profile_core(fake).is_err());
+}
+
+#[test]
+fn pdfx4_has_output_intent_and_metadata() {
+    let mut e = engine();
+    e.set_cmyk_profile_core(fogra39()).unwrap();
+    let o = PdfOptions { pdfx: true, date_utc: vec![2026, 12, 7, 17, 30, 0], output_condition: "FOGRA39".into(), ..Default::default() };
+    let pdf = e.to_pdf_core(&[SVG.into()], "fig", &o).unwrap();
+    let s = String::from_utf8_lossy(&pdf);
+    assert!(s.starts_with("%PDF-1.6"));
+    for needle in ["GTS_PDFX", "OutputIntents", "pdfxid:GTS_PDFXVersion>PDF/X-4", "TrimBox", "/Trapped"] {
+        assert!(s.contains(needle), "missing {needle}");
+    }
+    assert!(!s.contains("/DeviceRGB"), "no device colour spaces");
+    // PDF/X without a profile is an error
+    assert!(engine().to_pdf_core(&[SVG.into()], "fig", &o).is_err());
+}
+
+#[test]
+fn large_raster_streams_in_strips() {
+    // 180 × 180 mm page at 600 dpi ≈ 4252² px: many strips.
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="180mm" height="180mm" viewBox="0 0 180 180">
+      <rect width="180" height="180" fill="#fff"/><rect x="0" y="170" width="180" height="10" fill="#f00"/></svg>"##;
+    let t = std::time::Instant::now();
+    let tif = engine().to_raster_core(svg, 600.0, "tiff", "rgb", "deflate").unwrap();
+    eprintln!("600 dpi TIFF: {} bytes in {:?}", tif.len(), t.elapsed());
+    let mut d = tiff::decoder::Decoder::new(std::io::Cursor::new(tif)).unwrap();
+    let (w, h) = d.dimensions().unwrap();
+    assert_eq!((w, h), (4252, 4252));
+    let tiff::decoder::DecodingResult::U8(px) = d.read_image().unwrap() else { panic!() };
+    let last = &px[(h as usize - 1) * w as usize * 3..][..3];
+    assert_eq!(last, [255, 0, 0], "bottom strip rendered at the right offset");
+    let first = &px[..3];
+    assert_eq!(first, [255, 255, 255]);
+}
+
+#[test]
+fn image_ops_pipeline() {
+    // 2×1: pure green and white; remove green, invert, rotate.
+    let rgba = vec![0, 255, 0, 255, 255, 255, 255, 255];
+    let out = process_core(rgba.clone(), 2, 1, r#"[{"op":"remove_color","color":[0,255,0],"tolerance":10,"feather":0}]"#, 1.0).unwrap();
+    assert_eq!(out.data[3], 0);
+    assert_eq!(out.data[7], 255);
+    let out = process_core(rgba.clone(), 2, 1, r#"[{"op":"invert"},{"op":"rotate","turns":1}]"#, 1.0).unwrap();
+    assert_eq!((out.width, out.height), (1, 2));
+    let out = process_core(rgba, 2, 1, r#"[{"op":"levels","black":0,"white":255,"gamma":1,"out_black":0,"out_white":255},{"op":"gaussian_blur","sigma":0}]"#, 1.0).unwrap();
+    assert_eq!(&out.data[..4], &[0, 255, 0, 255]);
+    assert!(process_core(vec![0; 4], 1, 1, r#"[{"op":"nope"}]"#, 1.0).is_err());
+}
+
+#[test]
+fn tiff_roundtrip_all_compressions_and_modes() {
+    fn bytes(r: tiff::decoder::DecodingResult) -> Vec<u8> {
+        match r {
+            tiff::decoder::DecodingResult::U8(v) => v,
+            _ => panic!("expected 8-bit"),
+        }
+    }
+    let mut e = engine();
+    e.set_cmyk_profile_core(fogra39()).unwrap();
+    let reference = {
+        let t = e.to_raster_core(SVG, 150.0, "tiff", "rgb", "none").unwrap();
+        let mut d = tiff::decoder::Decoder::new(std::io::Cursor::new(t)).unwrap();
+        bytes(d.read_image().unwrap())
+    };
+    for color in ["rgb", "rgba", "gray", "cmyk"] {
+        let mut first: Option<Vec<u8>> = None;
+        for comp in ["none", "lzw", "deflate", "packbits"] {
+            let t = e.to_raster_core(SVG, 150.0, "tiff", color, comp).unwrap();
+            let mut d = tiff::decoder::Decoder::new(std::io::Cursor::new(t)).unwrap();
+            let img = bytes(d.read_image().unwrap_or_else(|err| panic!("{color}/{comp}: {err}")));
+            if let Some(f) = &first {
+                assert!(*f == img, "{color}/{comp} differs from uncompressed");
+            } else {
+                first = Some(img);
+            }
+        }
+        if color == "rgb" {
+            assert!(first.unwrap() == reference);
+        }
     }
 }

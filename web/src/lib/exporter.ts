@@ -3,6 +3,7 @@
 
 import { zipSync, type Zippable } from 'fflate';
 import { exportSource, type ImageSource } from './assets';
+import { colour } from './colour.svelte';
 import { runExport } from './engine';
 import type { ImageItem, Page, Project } from './model';
 import { download, safeName } from './project';
@@ -18,6 +19,8 @@ export interface ExportOptions {
   compression: 'none' | 'lzw' | 'deflate' | 'packbits';
   outlineText: boolean;
   pdfa: boolean;
+  /** PDF/X-4 with the CMYK output intent from Colour settings */
+  pdfx: boolean;
 }
 
 export const defaultExportOptions = (): ExportOptions => ({
@@ -28,6 +31,7 @@ export const defaultExportOptions = (): ExportOptions => ({
   compression: 'lzw',
   outlineText: false,
   pdfa: false,
+  pdfx: false,
 });
 
 export async function exportSvgFor(page: Page, project: Project): Promise<string> {
@@ -72,7 +76,20 @@ export async function runExportJob(project: Project, pageIndex: number, o: Expor
     progress('Writing PDF (WebAssembly)…');
     const d = new Date();
     const date = [d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds()];
-    const pdf = await runExport({ op: 'pdf', pages: svgs, title: project.name, outlineText: o.outlineText, pdfa: o.pdfa, date });
+    if (o.pdfx) {
+      progress('Loading colour profile…');
+      await colour.apply();
+    }
+    const pdf = await runExport({
+      op: 'pdf',
+      pages: svgs,
+      title: project.name,
+      outlineText: o.outlineText,
+      pdfa: o.pdfa && !o.pdfx,
+      pdfx: o.pdfx,
+      outputCondition: colour.condition,
+      date,
+    });
     download(pdf, `${base}.pdf`, MIME.pdf);
     return;
   }
@@ -88,6 +105,7 @@ export async function runExportJob(project: Project, pageIndex: number, o: Expor
     }
     else {
       const color = o.format === 'png' && o.color === 'cmyk' ? 'rgb' : o.color;
+      if (color === 'cmyk') await colour.apply();
       const data = await runExport({ op: 'raster', svg: svgs[i], dpi: o.dpi, format: o.format, color, compression: o.compression });
       outputs.push({ name, data });
     }
@@ -99,4 +117,12 @@ export async function runExportJob(project: Project, pageIndex: number, o: Expor
     for (const f of outputs) z[f.name] = typeof f.data === 'string' ? new TextEncoder().encode(f.data) : [f.data, { level: 0 }];
     download(zipSync(z), `${base}-${o.format}.zip`, 'application/zip');
   }
+}
+
+/** Render a page through the CMYK profile and back, for an on-screen proof. */
+export async function softProof(page: Page, project: Project, dpi = 110): Promise<{ before: string; after: string }> {
+  await colour.apply();
+  const svg = await exportSvgFor(page, project);
+  const r = await runExport<{ before: Blob; after: Blob }>({ op: 'proof', svg, dpi });
+  return { before: URL.createObjectURL(r.before), after: URL.createObjectURL(r.after) };
 }

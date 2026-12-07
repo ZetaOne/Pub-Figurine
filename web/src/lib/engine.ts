@@ -2,14 +2,14 @@
 // compositing) and drives a Web Worker that does the heavy exports, so the UI
 // never freezes while a 1200-dpi TIFF is being written.
 
-import init, { autoRange, composite, decodeTiff, version } from '../pkg/pubfig_engine.js';
+import init, { autoLevels, autoRange, composite, decodeTiff, iccInfo, processImage, trimBounds, version, whiteBalanceGains } from '../pkg/pubfig_engine.js';
 
 let ready: Promise<void> | null = null;
 export function loadEngine(): Promise<void> {
   ready ??= init().then(() => undefined);
   return ready;
 }
-export { autoRange, composite, decodeTiff, version };
+export { autoLevels, autoRange, composite, decodeTiff, iccInfo, processImage, trimBounds, version, whiteBalanceGains };
 
 export const FONT_FAMILIES = ['Arimo', 'Tinos', 'Cousine'] as const;
 const FONT_STYLES = ['Regular', 'Bold', 'Italic', 'BoldItalic'];
@@ -41,7 +41,9 @@ export async function loadWebFonts(): Promise<void> {
 // ---------- export worker ----------
 
 export type ExportRequest =
-  | { op: 'pdf'; pages: string[]; title: string; outlineText: boolean; pdfa: boolean; date: number[] }
+  | { op: 'pdf'; pages: string[]; title: string; outlineText: boolean; pdfa: boolean; pdfx: boolean; outputCondition: string; date: number[] }
+  | { op: 'cmyk'; icc: Uint8Array | null; intent: string }
+  | { op: 'proof'; svg: string; dpi: number }
   | { op: 'raster'; svg: string; dpi: number; format: 'png' | 'tiff'; color: string; compression: string }
   | { op: 'outline'; svg: string }
   | { op: 'size'; svg: string; dpi: number };
@@ -78,7 +80,8 @@ export function runExport<T = Uint8Array>(req: ExportRequest): Promise<T> {
   const id = ++seq;
   return new Promise<T>((resolve, reject) => {
     pending.set(id, { resolve: resolve as (v: unknown) => void, reject });
-    w.postMessage({ id, ...req });
+    const transfer = 'icc' in req && req.icc ? [req.icc.buffer] : [];
+    w.postMessage({ id, ...req }, transfer as Transferable[]);
   });
 }
 

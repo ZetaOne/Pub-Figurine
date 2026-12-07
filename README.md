@@ -9,6 +9,8 @@
 - **Journal-sized pages:** presets for Nature, Science, Cell Press, PNAS, PLOS, Elsevier, ACS, IEEE and Frontiers, plus A4/Letter, slides and posters. All geometry is in mm and type is in pt.
 - **Layout:** panel grids with gutters and merged cells, snapping and guides, align/distribute/match size, and arrange in reading order.
 - **Automatic panel labels:** a/A/(a)/A./1/i/I, in reading order, placed inside or outside the panel, with per-panel overrides.
+- **Text:** superscript and subscript markup (`µm^2`, `Ca^{2+}`, `H_{2}O`; `\^` for a literal caret).
+- **Rotation:** any panel, text or shape can be rotated with the round handle (Shift for 15° steps) or a number field.
 - **Images:** PNG, JPEG, WebP, GIF, BMP, TIFF and SVG.
   - SVG plots, for example from matplotlib, ggplot2 or Prism, **stay vector** in PDF.
   - Crops are non-destructive: pan and zoom, or edit numbers.
@@ -18,9 +20,20 @@
   - Split channels plus merge in one click, and copy display ranges across panels.
   - Zoom insets with a linked region box.
   - **Calibrated scale bars** read from the file metadata (or entered by hand).
+  - Large stacks preview at reduced resolution (longest side 1600 px). Slider changes are coalesced so only the latest one renders. Export always uses full resolution.
+- **Image tools (non-destructive, per panel, in WebAssembly):**
+  - Colour → transparency: *Remove colour* (tolerance and feather) and *Colour to alpha*, which keeps anti-aliased edges.
+  - Adjustments: levels (with auto), curves, brightness/contrast, white balance (with grey-world auto), saturation, grayscale, invert, threshold, and 90° rotation or flip.
+  - Filters: Gaussian blur, unsharp mask and median despeckle. *Trim margins* auto-crops to the content.
+  - Non-linear operations are listed in a ready-to-paste methods line and flagged in preflight.
+- **Python scripting (Pyodide):**
+  - numpy, scipy, scikit-image, pandas, matplotlib and OpenCV, loaded on demand in a worker.
+  - `pubfig.image()` and `pubfig.stack()` read the selected panel. `add_image`, `set_image` and `show()` add results to the figure, with matplotlib plots kept as vector SVG panels. `pubfig.files` holds uploaded data files.
+  - Examples: rolling-ball background, Otsu, CLAHE, NL-means denoise, Z projection, colocalisation, CSV plots and line profiles.
 - **Export (WebAssembly):**
-  - **PDF:** vector, with fonts embedded and subset or converted to outlines. Optional PDF/A-2b.
-  - **TIFF:** RGB, CMYK or grayscale, with LZW, ZIP, PackBits or no compression, and DPI tags.
+  - **PDF:** vector, with fonts embedded and subset or converted to outlines. Optional PDF/A-2b, or **PDF/X-4** with a CMYK output intent (best effort, not certified).
+  - **TIFF:** RGB, **ICC-managed CMYK** (with the profile embedded) or grayscale. LZW (with predictor), ZIP, PackBits or no compression, and DPI tags. The page is rendered in strips, so 1200 dpi exports don't need one huge buffer.
+  - **Colour profiles:** FOGRA39, FOGRA29, GRACoL and SWOP are bundled (CC0, from colord), or load your printer's or journal's `.icc`. Rendering intent is selectable, and you can soft-proof the page in the export dialog.
   - **PNG:** RGB, grayscale or transparent, with DPI written into the file.
   - **SVG:** editable, or with text outlined.
   - Any resolution from 72 to 2400 dpi.
