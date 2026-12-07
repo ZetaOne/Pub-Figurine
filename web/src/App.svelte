@@ -209,7 +209,7 @@
 <style>
   .app {
     display: grid;
-    grid-template-columns: 220px 1fr 300px;
+    grid-template-columns: 210px 1fr 320px;
     grid-template-rows: auto 1fr auto;
     grid-template-areas: 'head head head' 'left main right' 'foot foot foot';
     height: 100vh;
@@ -218,11 +218,12 @@
     grid-area: head;
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 6px;
     padding: 6px 10px;
     border-bottom: 1px solid var(--line);
     background: var(--panel);
     flex-wrap: wrap;
+    row-gap: 4px;
   }
   .brand {
     display: flex;
@@ -233,7 +234,7 @@
     font-weight: 600;
     border: 1px solid transparent;
     background: transparent;
-    width: 200px;
+    width: 150px;
   }
   .title:hover,
   .title:focus {
@@ -242,7 +243,7 @@
   .group {
     display: flex;
     gap: 2px;
-    padding-left: 8px;
+    padding-left: 6px;
     border-left: 1px solid var(--line);
   }
   .zoom {

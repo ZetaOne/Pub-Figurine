@@ -143,7 +143,7 @@ export function renderItem(it: Item, project: Project, page: Page, opts: RenderO
   }
 }
 
-export function renderLabels(page: Page, project: Project): string {
+export function renderLabels(page: Page, project: Project, mode: RenderOptions['mode'] = 'preview'): string {
   const st = project.style;
   const labels = computeLabels(page, st.labelFormat);
   const fs = st.labelSizePt * PT_TO_MM;
@@ -151,6 +151,8 @@ export function renderLabels(page: Page, project: Project): string {
   for (const it of page.items) {
     const text = labels.get(it.id);
     if (!text) continue;
+    // Empty placeholders keep their letter (so lettering is stable) but print nothing.
+    if (mode === 'export' && it.type === 'placeholder') continue;
     let x: number, y: number, color: string;
     if (st.labelPosition === 'inside') {
       x = it.x + 1.2 + st.labelOffsetMm.x;
@@ -172,7 +174,7 @@ export function renderPageBody(page: Page, project: Project, opts: RenderOptions
   if (page.background && page.background !== 'none')
     out += `<rect width="${n(page.widthMm)}" height="${n(page.heightMm)}" fill="${esc(page.background)}"/>`;
   for (const it of page.items) out += renderItem(it, project, page, opts);
-  out += renderLabels(page, project);
+  out += renderLabels(page, project, opts.mode);
   return out;
 }
 

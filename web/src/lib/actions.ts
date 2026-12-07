@@ -128,15 +128,16 @@ export function splitChannels(it: ImageItem, opts: { grayscale: boolean; names: 
   const pg = editor.page;
   const chans = it.channels.channels.filter((c) => c.enabled);
   const n = chans.length + 1;
-  let w = it.w;
-  if (it.x + n * w + (n - 1) * opts.gutterMm > pg.widthMm) w = (pg.widthMm - it.x - (n - 1) * opts.gutterMm) / n;
+  // Fit the channel row plus the merge inside the original panel's width.
+  const box = { x: it.x, y: it.y, w: it.w };
+  const w = (box.w - (n - 1) * opts.gutterMm) / n;
   const h = w * (it.h / it.w);
   const created: Item[] = [];
   const nameSize = Math.max(editor.project.style.minFontPt, editor.project.style.textSizePt);
   chans.forEach((c, k) => {
     const panel = clone(it) as ImageItem;
     panel.id = uid();
-    panel.x = it.x + k * (w + opts.gutterMm);
+    panel.x = box.x + k * (w + opts.gutterMm);
     panel.w = w;
     panel.h = h;
     panel.label = { enabled: k === 0 && it.label.enabled, text: '' };
@@ -157,7 +158,7 @@ export function splitChannels(it: ImageItem, opts: { grayscale: boolean; names: 
     }
   });
   // The original becomes the merge panel at the end of the row.
-  it.x = it.x + chans.length * (w + opts.gutterMm);
+  it.x = box.x + chans.length * (w + opts.gutterMm);
   it.w = w;
   it.h = h;
   it.label = { enabled: false, text: '' };

@@ -49,15 +49,18 @@
     min-width: 0;
   }
   .lbl {
+    flex: none;
+    white-space: nowrap;
     color: var(--muted);
     font-size: 11px;
-    min-width: 12px;
   }
   input {
+    flex: 1;
     width: 100%;
-    min-width: 48px;
+    min-width: 40px;
   }
   .unit {
+    flex: none;
     color: var(--muted);
     font-size: 11px;
   }

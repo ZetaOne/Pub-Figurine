@@ -51,7 +51,7 @@
 
   // ---------- interactions ----------
   type Drag =
-    | { kind: 'move'; start: { x: number; y: number }; orig: Map<string, { x: number; y: number }>; moved: boolean }
+    | { kind: 'move'; start: { x: number; y: number }; orig: Map<string, { x: number; y: number }>; moved: boolean; clicked: string }
     | { kind: 'resize'; id: string; handle: string; start: { x: number; y: number }; orig: Item; moved: boolean }
     | { kind: 'pan-crop'; id: string; start: { x: number; y: number }; orig: Rect; moved: boolean }
     | { kind: 'marquee'; start: { x: number; y: number }; additive: boolean; base: string[] };
@@ -72,7 +72,7 @@
       return;
     }
     const orig = new Map(editor.selected.filter((s) => !s.locked).map((s) => [s.id, { x: s.x, y: s.y }]));
-    drag = { kind: 'move', start: p, orig, moved: false };
+    drag = { kind: 'move', start: p, orig, moved: false, clicked: it.id };
   }
 
   function onHandleDown(e: PointerEvent, it: Item, handle: string) {
@@ -135,6 +135,8 @@
   }
 
   function onUp() {
+    // A click (no drag) on a member of a multi-selection selects just that item.
+    if (drag?.kind === 'move' && !drag.moved && editor.selection.length > 1) editor.select([drag.clicked]);
     if (drag && drag.kind !== 'marquee' && drag.moved) editor.commit();
     drag = null;
     guides = [];

@@ -65,10 +65,13 @@ describe('render', () => {
   it('produces a millimetre SVG with labels', () => {
     const p = newProject();
     p.pages[0].items = [ph('a', 5, 10)];
-    const svg = renderPage(p.pages[0], p, { mode: 'export', source: () => null });
-    expect(svg).toContain('width="183mm"');
-    expect(svg).toContain('viewBox="0 0 183 120"');
-    expect(svg).toMatch(/<text[^>]*font-weight="bold"[^>]*>a<\/text>/);
-    expect(svg).not.toContain('Drop image');
+    const preview = renderPage(p.pages[0], p, { mode: 'preview', source: () => null });
+    expect(preview).toContain('width="183mm"');
+    expect(preview).toContain('viewBox="0 0 183 120"');
+    expect(preview).toMatch(/<text[^>]*font-weight="bold"[^>]*>a<\/text>/);
+    // Empty placeholders vanish from exports, label included.
+    const exp = renderPage(p.pages[0], p, { mode: 'export', source: () => null });
+    expect(exp).not.toContain('Drop image');
+    expect(exp).not.toMatch(/>a<\/text>/);
   });
 });
