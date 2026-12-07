@@ -40,6 +40,18 @@ export function pixelSize(page: Page, dpi: number): [number, number] {
   return [Math.round((page.widthMm / 25.4) * dpi), Math.round((page.heightMm / 25.4) * dpi)];
 }
 
+/** usvg writes the root size in px; restore physical mm units (with a matching viewBox). */
+export function withMmSize(svg: string, page: Page): string {
+  return svg.replace(/<svg\b([^>]*)>/, (_m, attrs: string) => {
+    const w = attrs.match(/\bwidth="([\d.]+)"/)?.[1];
+    const h = attrs.match(/\bheight="([\d.]+)"/)?.[1];
+    if (!w || !h) return `<svg${attrs}>`;
+    let a = attrs.replace(/\bwidth="[^"]*"/, `width="${+page.widthMm.toFixed(3)}mm"`).replace(/\bheight="[^"]*"/, `height="${+page.heightMm.toFixed(3)}mm"`);
+    if (!/\bviewBox=/.test(a)) a += ` viewBox="0 0 ${w} ${h}"`;
+    return `<svg${a}>`;
+  });
+}
+
 const MIME: Record<ExportFormat, string> = {
   pdf: 'application/pdf',
   png: 'image/png',
@@ -70,7 +82,10 @@ export async function runExportJob(project: Project, pageIndex: number, o: Expor
     const name = pages.length > 1 ? `${base}-${safeName(pages[i].name)}.${EXT[o.format]}` : `${base}.${EXT[o.format]}`;
     progress(`Rendering ${pages[i].name} (${i + 1}/${pages.length})…`);
     if (o.format === 'svg') outputs.push({ name, data: svgs[i] });
-    else if (o.format === 'svg-outlined') outputs.push({ name, data: await runExport<string>({ op: 'outline', svg: svgs[i] }) });
+    else if (o.format === 'svg-outlined') {
+      const out = await runExport<string>({ op: 'outline', svg: svgs[i] });
+      outputs.push({ name, data: withMmSize(out, pages[i]) });
+    }
     else {
       const color = o.format === 'png' && o.color === 'cmyk' ? 'rgb' : o.color;
       const data = await runExport({ op: 'raster', svg: svgs[i], dpi: o.dpi, format: o.format, color, compression: o.compression });

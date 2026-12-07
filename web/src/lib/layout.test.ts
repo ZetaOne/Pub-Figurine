@@ -75,3 +75,13 @@ describe('render', () => {
     expect(exp).not.toMatch(/>a<\/text>/);
   });
 });
+
+describe('outlined SVG units', async () => {
+  const { withMmSize } = await import('./exporter');
+  it('rewrites px root size to mm with a viewBox', () => {
+    const out = withMmSize('<svg width="691.65" height="379.84" xmlns="http://www.w3.org/2000/svg"><g/></svg>', { widthMm: 183, heightMm: 100.5 } as never);
+    expect(out).toContain('width="183mm"');
+    expect(out).toContain('height="100.5mm"');
+    expect(out).toContain('viewBox="0 0 691.65 379.84"');
+  });
+});
