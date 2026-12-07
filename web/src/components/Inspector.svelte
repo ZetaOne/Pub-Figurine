@@ -177,7 +177,7 @@
           <h3>Image</h3>
           <div class="meta">
             <div title={info.meta.name}>{info.meta.name}</div>
-            <div>{info.meta.width} × {info.meta.height} {info.meta.kind === 'svg' ? 'units (vector)' : 'px'}</div>
+            <div>{+info.meta.width.toFixed(1)} × {+info.meta.height.toFixed(1)} {info.meta.kind === 'svg' ? 'units (vector)' : 'px'}</div>
             {#if info.dpi !== null}
               <div class:bad={info.dpi < st.minDpi}>Effective resolution: <b>{info.dpi} dpi</b></div>
             {/if}
