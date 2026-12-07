@@ -1,0 +1,280 @@
+// Editor state (Svelte 5 runes) with snapshot-based undo/redo and autosave.
+
+import { defaultChannels, onAssetsChanged, registerAsset } from './assets';
+import { readingOrder } from './layout';
+import { defaultScaleBar, newPage, newProject, uid, type AssetMeta, type ImageItem, type Item, type Page, type PlaceholderItem, type Project } from './model';
+import { autosave } from './project';
+
+const MAX_HISTORY = 200;
+
+class Editor {
+  project = $state<Project>(newProject());
+  pageIndex = $state(0);
+  selection = $state<string[]>([]);
+  zoom = $state(1);
+  /** Bumped when composites finish so the canvas re-renders. */
+  assetVersion = $state(0);
+  cropMode = $state(false);
+  status = $state('');
+  busy = $state('');
+  saveState = $state<'saved' | 'saving' | 'dirty'>('saved');
+
+  #past: string[] = [];
+  #future: string[] = [];
+  #last = '';
+  #saveTimer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor() {
+    this.#last = JSON.stringify(this.project);
+    onAssetsChanged(() => this.assetVersion++);
+  }
+
+  get page(): Page {
+    return this.project.pages[Math.min(this.pageIndex, this.project.pages.length - 1)];
+  }
+
+  get selected(): Item[] {
+    const ids = new Set(this.selection);
+    return this.page.items.filter((i) => ids.has(i.id));
+  }
+
+  get canUndo() {
+    return this.#past.length > 0;
+  }
+  get canRedo() {
+    return this.#future.length > 0;
+  }
+
+  /** Record the current state as an undo step (call after a finished edit). */
+  commit() {
+    const now = JSON.stringify($state.snapshot(this.project));
+    if (now === this.#last) return;
+    this.#past.push(this.#last);
+    if (this.#past.length > MAX_HISTORY) this.#past.shift();
+    this.#future = [];
+    this.#last = now;
+    this.project.modified = new Date().toISOString();
+    this.scheduleSave();
+  }
+
+  undo() {
+    const prev = this.#past.pop();
+    if (prev === undefined) return;
+    this.#future.push(this.#last);
+    this.#restore(prev);
+  }
+
+  redo() {
+    const next = this.#future.pop();
+    if (next === undefined) return;
+    this.#past.push(this.#last);
+    this.#restore(next);
+  }
+
+  #restore(json: string) {
+    this.#last = json;
+    this.project = JSON.parse(json);
+    this.pageIndex = Math.min(this.pageIndex, this.project.pages.length - 1);
+    const ids = new Set(this.page.items.map((i) => i.id));
+    this.selection = this.selection.filter((id) => ids.has(id));
+    this.scheduleSave();
+  }
+
+  /** Replace the whole project (open / new / restore). */
+  load(p: Project) {
+    this.project = p;
+    this.pageIndex = 0;
+    this.selection = [];
+    this.#past = [];
+    this.#future = [];
+    this.#last = JSON.stringify(p);
+    this.assetVersion++;
+    this.scheduleSave();
+  }
+
+  scheduleSave() {
+    this.saveState = 'dirty';
+    clearTimeout(this.#saveTimer);
+    this.#saveTimer = setTimeout(async () => {
+      this.saveState = 'saving';
+      try {
+        await autosave($state.snapshot(this.project) as Project);
+        this.saveState = 'saved';
+      } catch (e) {
+        console.error(e);
+        this.saveState = 'dirty';
+        this.flash(`Autosave failed: ${(e as Error).message}`);
+      }
+    }, 800);
+  }
+
+  flash(msg: string, ms = 4000) {
+    this.status = msg;
+    setTimeout(() => {
+      if (this.status === msg) this.status = '';
+    }, ms);
+  }
+
+  item(id: string): Item | undefined {
+    return this.page.items.find((i) => i.id === id);
+  }
+
+  select(ids: string[]) {
+    this.selection = ids;
+  }
+
+  // ---------- item creation ----------
+
+  addItems(items: Item[]) {
+    this.page.items.push(...items);
+    this.selection = items.map((i) => i.id);
+    this.commit();
+  }
+
+  deleteSelected() {
+    const ids = new Set(this.selection);
+    if (!ids.size) return;
+    // Removing a parent also detaches its insets.
+    for (const it of this.page.items) if (it.type === 'image' && it.insetOf && ids.has(it.insetOf)) it.insetOf = undefined;
+    this.page.items = this.page.items.filter((i) => !ids.has(i.id));
+    this.selection = [];
+    this.commit();
+  }
+
+  duplicateSelected() {
+    const copies = this.selected.map((it) => ({ ...structuredClone($state.snapshot(it)), id: uid(), x: it.x + 3, y: it.y + 3 }) as Item);
+    this.addItems(copies);
+  }
+
+  reorder(dir: 'front' | 'back') {
+    const ids = new Set(this.selection);
+    const sel = this.page.items.filter((i) => ids.has(i.id));
+    const rest = this.page.items.filter((i) => !ids.has(i.id));
+    this.page.items = dir === 'front' ? [...rest, ...sel] : [...sel, ...rest];
+    this.commit();
+  }
+
+  /** Create an image panel for an asset, optionally filling a placeholder (cover-crop). */
+  imageItemFor(meta: AssetMeta, at: { x: number; y: number; w: number; h?: number }): ImageItem {
+    const aspect = meta.width / meta.height;
+    const w = at.w;
+    const h = at.h ?? w / aspect;
+    // Cover-crop to the target aspect.
+    let crop = { x: 0, y: 0, w: meta.width, h: meta.height };
+    const target = w / h;
+    if (Math.abs(target - aspect) > 1e-3) {
+      if (target > aspect) {
+        const ch = meta.width / target;
+        crop = { x: 0, y: (meta.height - ch) / 2, w: meta.width, h: ch };
+      } else {
+        const cw = meta.height * target;
+        crop = { x: (meta.width - cw) / 2, y: 0, w: cw, h: meta.height };
+      }
+    }
+    return {
+      id: uid(),
+      type: 'image',
+      x: at.x,
+      y: at.y,
+      w,
+      h,
+      assetId: meta.id,
+      crop,
+      label: { enabled: true, text: '' },
+      scaleBar: { ...defaultScaleBar(), enabled: false },
+      channels: defaultChannels(meta),
+      insetBox: { show: true, color: '#ffffff', widthPt: 0.75 },
+      border: { show: false, color: '#000000', widthPt: 0.5 },
+      pixelated: meta.kind === 'stack',
+    };
+  }
+
+  /** Import files: fill selected/hovered placeholders first, then place freely. */
+  async importFiles(files: File[], drop?: { x: number; y: number; targetId?: string }) {
+    const metas: AssetMeta[] = [];
+    this.busy = `Importing ${files.length} file(s)…`;
+    try {
+      for (const f of files) {
+        try {
+          const bytes = new Uint8Array(await f.arrayBuffer());
+          const meta = await registerAsset(bytes, f.name);
+          this.project.assets[meta.id] = meta;
+          metas.push(meta);
+        } catch (e) {
+          this.flash((e as Error).message, 8000);
+        }
+      }
+    } finally {
+      this.busy = '';
+    }
+    if (!metas.length) return;
+
+    const page = this.page;
+    let holders: PlaceholderItem[] = [];
+    if (drop?.targetId) {
+      const t = this.item(drop.targetId);
+      if (t?.type === 'placeholder') holders = [t];
+    }
+    if (!holders.length) {
+      const sel = this.selected.filter((i): i is PlaceholderItem => i.type === 'placeholder');
+      holders = sel.length ? readingOrder(sel) : drop ? [] : readingOrder(page.items.filter((i): i is PlaceholderItem => i.type === 'placeholder'));
+    }
+    if (drop?.targetId && holders.length === 1) {
+      // Dropping several files onto one holder: fill it, then continue with other empty holders.
+      const rest = readingOrder(page.items.filter((i): i is PlaceholderItem => i.type === 'placeholder' && i.id !== holders[0].id));
+      holders = [...holders, ...rest];
+    }
+
+    const created: Item[] = [];
+    let offset = 0;
+    for (const meta of metas) {
+      const holder = holders.shift();
+      if (holder) {
+        const img = this.imageItemFor(meta, holder);
+        img.label = holder.label;
+        page.items[page.items.indexOf(holder)] = img;
+        created.push(img);
+      } else {
+        const w = Math.min(60, page.widthMm / 2);
+        const x = drop ? drop.x - w / 2 + offset : 10 + offset;
+        const y = drop ? drop.y - (w * meta.height) / meta.width / 2 + offset : 10 + offset;
+        const img = this.imageItemFor(meta, { x, y, w });
+        page.items.push(img);
+        created.push(img);
+        offset += 5;
+      }
+    }
+    this.selection = created.map((i) => i.id);
+    this.commit();
+    this.flash(`Added ${created.length} image(s)`);
+  }
+
+  // ---------- pages ----------
+
+  addPage(copyOf?: Page) {
+    const base = copyOf ?? this.page;
+    const p = newPage(base.widthMm, base.heightMm, base.presetId);
+    p.name = `Figure ${this.project.pages.length + 1}`;
+    if (copyOf) p.items = structuredClone($state.snapshot(copyOf.items)).map((i) => ({ ...i, id: uid() }) as Item);
+    this.project.pages.push(p);
+    this.pageIndex = this.project.pages.length - 1;
+    this.selection = [];
+    this.commit();
+  }
+
+  deletePage(i: number) {
+    if (this.project.pages.length <= 1) return;
+    this.project.pages.splice(i, 1);
+    this.pageIndex = Math.max(0, Math.min(this.pageIndex, this.project.pages.length - 1));
+    this.selection = [];
+    this.commit();
+  }
+
+  /** Drop asset metadata no page references any more. */
+  pruneAssets() {
+    const used = new Set(this.project.pages.flatMap((p) => p.items.flatMap((i) => (i.type === 'image' ? [i.assetId] : []))));
+    for (const id of Object.keys(this.project.assets)) if (!used.has(id)) delete this.project.assets[id];
+  }
+}
+
+export const editor = new Editor();

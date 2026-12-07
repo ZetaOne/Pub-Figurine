@@ -1,0 +1,471 @@
+<script lang="ts">
+  import { previewSource, getAsset } from '../lib/assets';
+  import { bbox, snapRect, snapValue, unionBox, type Guide } from '../lib/layout';
+  import type { ImageItem, Item, Rect } from '../lib/model';
+  import { renderPage } from '../lib/render';
+  import { editor } from '../lib/store.svelte';
+
+  const PX_PER_MM = 96 / 25.4;
+
+  let viewport: HTMLDivElement;
+  let host: HTMLDivElement;
+  let guides = $state<Guide[]>([]);
+  let marquee = $state<Rect | null>(null);
+  let dropTarget = $state<string | null>(null);
+
+  const page = $derived(editor.page);
+  const scale = $derived(editor.zoom * PX_PER_MM); // px per mm
+  const sel = $derived(new Set(editor.selection));
+  const handleMm = $derived(7 / scale);
+
+  const body = $derived.by(() => {
+    editor.assetVersion;
+    return renderPage(page, editor.project, { mode: 'preview', source: previewSource });
+  });
+
+  $effect(() => {
+    if (host) host.innerHTML = body;
+  });
+
+  // ---------- zoom ----------
+  export function zoomToFit() {
+    if (!viewport) return;
+    const r = viewport.getBoundingClientRect();
+    const z = Math.min((r.width - 64) / (page.widthMm * PX_PER_MM), (r.height - 64) / (page.heightMm * PX_PER_MM));
+    editor.zoom = Math.max(0.1, Math.min(8, z));
+  }
+  let lastPageId = '';
+  $effect(() => {
+    if (page.id !== lastPageId) {
+      lastPageId = page.id;
+      queueMicrotask(zoomToFit);
+    }
+  });
+
+  // ---------- coordinates ----------
+  let svgEl: SVGSVGElement;
+  function toMm(e: { clientX: number; clientY: number }) {
+    const r = svgEl.getBoundingClientRect();
+    return { x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale };
+  }
+
+  // ---------- interactions ----------
+  type Drag =
+    | { kind: 'move'; start: { x: number; y: number }; orig: Map<string, { x: number; y: number }>; moved: boolean }
+    | { kind: 'resize'; id: string; handle: string; start: { x: number; y: number }; orig: Item; moved: boolean }
+    | { kind: 'pan-crop'; id: string; start: { x: number; y: number }; orig: Rect; moved: boolean }
+    | { kind: 'marquee'; start: { x: number; y: number }; additive: boolean; base: string[] };
+  let drag: Drag | null = null;
+
+  function onItemDown(e: PointerEvent, it: Item) {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    const p = toMm(e);
+    if (e.shiftKey) {
+      editor.select(sel.has(it.id) ? editor.selection.filter((i) => i !== it.id) : [...editor.selection, it.id]);
+      return;
+    }
+    if (!sel.has(it.id)) editor.select([it.id]);
+    if (editor.cropMode && it.type === 'image' && editor.selection.length === 1) {
+      drag = { kind: 'pan-crop', id: it.id, start: p, orig: { ...it.crop }, moved: false };
+      return;
+    }
+    const orig = new Map(editor.selected.filter((s) => !s.locked).map((s) => [s.id, { x: s.x, y: s.y }]));
+    drag = { kind: 'move', start: p, orig, moved: false };
+  }
+
+  function onHandleDown(e: PointerEvent, it: Item, handle: string) {
+    e.stopPropagation();
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    drag = { kind: 'resize', id: it.id, handle, start: toMm(e), orig: $state.snapshot(it) as Item, moved: false };
+  }
+
+  function onBackgroundDown(e: PointerEvent) {
+    if (e.button !== 0) return;
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    const p = toMm(e);
+    drag = { kind: 'marquee', start: p, additive: e.shiftKey, base: e.shiftKey ? [...editor.selection] : [] };
+    if (!e.shiftKey) editor.select([]);
+  }
+
+  function onMove(e: PointerEvent) {
+    if (!drag) return;
+    const p = toMm(e);
+    const tol = e.altKey ? -1 : 6 / scale;
+    if (drag.kind === 'move') {
+      let dx = p.x - drag.start.x, dy = p.y - drag.start.y;
+      if (!drag.moved && Math.hypot(dx, dy) * scale < 3) return;
+      drag.moved = true;
+      if (e.shiftKey) Math.abs(dx) > Math.abs(dy) ? (dy = 0) : (dx = 0);
+      const items = page.items.filter((i) => drag!.kind === 'move' && drag!.orig.has(i.id));
+      const moved = items.map((i) => {
+        const o = (drag as Extract<Drag, { kind: 'move' }>).orig.get(i.id)!;
+        return { ...bbox({ ...i, x: o.x + dx, y: o.y + dy }) };
+      });
+      const s = tol > 0 && moved.length ? snapRect(unionBox(moved), page, new Set(items.map((i) => i.id)), tol) : { dx: 0, dy: 0, guides: [] };
+      guides = s.guides;
+      for (const i of items) {
+        const o = drag.orig.get(i.id)!;
+        i.x = o.x + dx + s.dx;
+        i.y = o.y + dy + s.dy;
+      }
+    } else if (drag.kind === 'resize') {
+      drag.moved = true;
+      resize(drag, p, tol, e.shiftKey);
+    } else if (drag.kind === 'pan-crop') {
+      const it = editor.item(drag.id) as ImageItem | undefined;
+      const meta = it && getAsset(it.assetId)?.meta;
+      if (!it || !meta) return;
+      drag.moved = true;
+      const kx = drag.orig.w / it.w, ky = drag.orig.h / it.h;
+      it.crop.x = clamp(drag.orig.x - (p.x - drag.start.x) * kx, 0, meta.width - drag.orig.w);
+      it.crop.y = clamp(drag.orig.y - (p.y - drag.start.y) * ky, 0, meta.height - drag.orig.h);
+    } else if (drag.kind === 'marquee') {
+      const r = { x: Math.min(p.x, drag.start.x), y: Math.min(p.y, drag.start.y), w: Math.abs(p.x - drag.start.x), h: Math.abs(p.y - drag.start.y) };
+      marquee = r;
+      const hit = page.items
+        .filter((i) => {
+          const b = bbox(i);
+          return b.x < r.x + r.w && b.x + b.w > r.x && b.y < r.y + r.h && b.y + b.h > r.y;
+        })
+        .map((i) => i.id);
+      editor.select([...new Set([...drag.base, ...hit])]);
+    }
+  }
+
+  function onUp() {
+    if (drag && drag.kind !== 'marquee' && drag.moved) editor.commit();
+    drag = null;
+    guides = [];
+    marquee = null;
+  }
+
+  const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+  function resize(d: Extract<Drag, { kind: 'resize' }>, p: { x: number; y: number }, tol: number, shift: boolean) {
+    const it = editor.item(d.id);
+    if (!it) return;
+    const o = d.orig;
+    const ex = new Set([it.id]);
+    const snap = (v: number, axis: 'x' | 'y') => {
+      if (tol <= 0) return v;
+      const s = snapValue(v, axis, page, ex, tol);
+      if (s.guide) guides = [...guides.filter((g) => g.axis !== axis), s.guide];
+      return s.v;
+    };
+    guides = [];
+    if (it.type === 'line' || it.type === 'arrow') {
+      const x = snap(p.x, 'x'), y = snap(p.y, 'y');
+      if (d.handle === 'start') {
+        it.x = x; it.y = y; it.w = o.x + o.w - x; it.h = o.y + o.h - y;
+      } else {
+        it.w = x - o.x; it.h = y - o.y;
+      }
+      if (shift) {
+        // Constrain to 0/45/90°.
+        const a = Math.round(Math.atan2(it.h, it.w) / (Math.PI / 4)) * (Math.PI / 4);
+        const L = Math.hypot(it.w, it.h);
+        if (d.handle === 'start') {
+          it.x = o.x + o.w - Math.cos(a) * L; it.y = o.y + o.h - Math.sin(a) * L;
+          it.w = o.x + o.w - it.x; it.h = o.y + o.h - it.y;
+        } else {
+          it.w = Math.cos(a) * L; it.h = Math.sin(a) * L;
+        }
+      }
+      return;
+    }
+    let x1 = o.x, y1 = o.y, x2 = o.x + o.w, y2 = o.y + o.h;
+    const h = d.handle;
+    if (h.includes('w')) x1 = snap(p.x, 'x');
+    if (h.includes('e')) x2 = snap(p.x, 'x');
+    if (h.includes('n')) y1 = snap(p.y, 'y');
+    if (h.includes('s')) y2 = snap(p.y, 'y');
+    const min = 1;
+    if (x2 - x1 < min) h.includes('w') ? (x1 = x2 - min) : (x2 = x1 + min);
+    if (y2 - y1 < min) h.includes('n') ? (y1 = y2 - min) : (y2 = y1 + min);
+
+    const corner = h.length === 2;
+    const keepAspect = (it.type === 'image' && corner !== shift) || (it.type !== 'image' && corner && shift);
+    if (keepAspect) {
+      const aspect = o.w / o.h;
+      const w = x2 - x1, hh = y2 - y1;
+      if (w / hh > aspect) {
+        const nw = hh * aspect;
+        h.includes('w') ? (x1 = x2 - nw) : (x2 = x1 + nw);
+      } else {
+        const nh = w / aspect;
+        h.includes('n') ? (y1 = y2 - nh) : (y2 = y1 + nh);
+      }
+    }
+    if (it.type === 'image' && !keepAspect && o.type === 'image') {
+      // Edge drag on an image = move the window edge (constant px per mm).
+      const meta = getAsset(it.assetId)?.meta;
+      if (meta) {
+        const kx = o.crop.w / o.w, ky = o.crop.h / o.h;
+        let cx = o.crop.x + (x1 - o.x) * kx;
+        let cx2 = o.crop.x + o.crop.w + (x2 - (o.x + o.w)) * kx;
+        let cy = o.crop.y + (y1 - o.y) * ky;
+        let cy2 = o.crop.y + o.crop.h + (y2 - (o.y + o.h)) * ky;
+        if (cx < 0) { x1 -= cx / kx; cx = 0; }
+        if (cx2 > meta.width) { x2 -= (cx2 - meta.width) / kx; cx2 = meta.width; }
+        if (cy < 0) { y1 -= cy / ky; cy = 0; }
+        if (cy2 > meta.height) { y2 -= (cy2 - meta.height) / ky; cy2 = meta.height; }
+        it.crop = { x: cx, y: cy, w: cx2 - cx, h: cy2 - cy };
+      }
+    }
+    it.x = x1; it.y = y1; it.w = x2 - x1; it.h = y2 - y1;
+    if (it.type === 'text') it.w = Math.max(it.w, 1);
+  }
+
+  function onWheel(e: WheelEvent) {
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault();
+      editor.zoom = clamp(editor.zoom * Math.exp(-e.deltaY * 0.0015), 0.1, 8);
+      return;
+    }
+    if (editor.cropMode && editor.selection.length === 1) {
+      const it = editor.selected[0];
+      if (it?.type !== 'image') return;
+      const meta = getAsset(it.assetId)?.meta;
+      if (!meta) return;
+      e.preventDefault();
+      const p = toMm(e);
+      const f = Math.exp(e.deltaY * 0.001);
+      const c = it.crop;
+      const maxF = Math.min(meta.width / c.w, meta.height / c.h);
+      const k = Math.min(f, maxF);
+      const fx = clamp((p.x - it.x) / it.w, 0, 1), fy = clamp((p.y - it.y) / it.h, 0, 1);
+      const nw = Math.max(4, c.w * k), nh = Math.max(4, c.h * (nw / c.w));
+      const sx = c.x + c.w * fx, sy = c.y + c.h * fy;
+      it.crop = { x: clamp(sx - nw * fx, 0, meta.width - nw), y: clamp(sy - nh * fy, 0, meta.height - nh), w: nw, h: nh };
+      clearTimeout(wheelTimer);
+      wheelTimer = setTimeout(() => editor.commit(), 400);
+    }
+  }
+  let wheelTimer: ReturnType<typeof setTimeout>;
+
+  // ---------- file drop ----------
+  function placeholderAt(p: { x: number; y: number }) {
+    for (let i = page.items.length - 1; i >= 0; i--) {
+      const it = page.items[i];
+      if (it.type === 'placeholder' && p.x >= it.x && p.x <= it.x + it.w && p.y >= it.y && p.y <= it.y + it.h) return it.id;
+    }
+    return null;
+  }
+  function onDragOver(e: DragEvent) {
+    if (!e.dataTransfer?.types.includes('Files')) return;
+    e.preventDefault();
+    dropTarget = svgEl ? placeholderAt(toMm(e)) : null;
+  }
+  async function onDrop(e: DragEvent) {
+    e.preventDefault();
+    const files = [...(e.dataTransfer?.files ?? [])];
+    const p = toMm(e);
+    dropTarget = null;
+    if (files.length) await editor.importFiles(files, { ...p, targetId: placeholderAt(p) ?? undefined });
+  }
+
+  function handlesFor(it: Item): { id: string; x: number; y: number; cursor: string }[] {
+    if (it.type === 'line' || it.type === 'arrow')
+      return [
+        { id: 'start', x: it.x, y: it.y, cursor: 'move' },
+        { id: 'end', x: it.x + it.w, y: it.y + it.h, cursor: 'move' },
+      ];
+    const { x, y, w, h } = it;
+    return [
+      { id: 'nw', x, y, cursor: 'nwse-resize' },
+      { id: 'n', x: x + w / 2, y, cursor: 'ns-resize' },
+      { id: 'ne', x: x + w, y, cursor: 'nesw-resize' },
+      { id: 'e', x: x + w, y: y + h / 2, cursor: 'ew-resize' },
+      { id: 'se', x: x + w, y: y + h, cursor: 'nwse-resize' },
+      { id: 's', x: x + w / 2, y: y + h, cursor: 'ns-resize' },
+      { id: 'sw', x, y: y + h, cursor: 'nesw-resize' },
+      { id: 'w', x, y: y + h / 2, cursor: 'ew-resize' },
+    ];
+  }
+
+  function dblclick(it: Item) {
+    if (it.type === 'text') window.dispatchEvent(new CustomEvent('pubfig:edit-text'));
+    if (it.type === 'image') editor.cropMode = !editor.cropMode;
+  }
+</script>
+
+<div
+  class="viewport"
+  bind:this={viewport}
+  onwheel={onWheel}
+  ondragover={onDragOver}
+  ondrop={onDrop}
+  ondragleave={() => (dropTarget = null)}
+  role="application"
+  aria-label="Figure canvas"
+>
+  <div class="stage">
+    <div class="paper" style:width="{page.widthMm * scale}px" style:height="{page.heightMm * scale}px">
+      <div class="render" bind:this={host}></div>
+      <svg
+        bind:this={svgEl}
+        class="overlay"
+        viewBox="0 0 {page.widthMm} {page.heightMm}"
+        width={page.widthMm * scale}
+        height={page.heightMm * scale}
+        onpointermove={onMove}
+        onpointerup={onUp}
+        onpointercancel={onUp}
+        role="presentation"
+      >
+        <rect class="bg" x="-1000" y="-1000" width="3000" height="3000" onpointerdown={onBackgroundDown} role="presentation" />
+        {#each page.items as it (it.id)}
+          {@const b = bbox(it)}
+          {#if it.type === 'line' || it.type === 'arrow'}
+            <line
+              class="hit"
+              x1={it.x}
+              y1={it.y}
+              x2={it.x + it.w}
+              y2={it.y + it.h}
+              stroke-width={Math.max(8 / scale, 1)}
+              onpointerdown={(e) => onItemDown(e, it)}
+              ondblclick={() => dblclick(it)}
+              role="presentation"
+            />
+          {:else}
+            <rect
+              class="hit"
+              class:crop={editor.cropMode && sel.has(it.id) && it.type === 'image'}
+              x={b.x}
+              y={b.y}
+              width={b.w}
+              height={b.h}
+              onpointerdown={(e) => onItemDown(e, it)}
+              ondblclick={() => dblclick(it)}
+              role="presentation"
+            />
+          {/if}
+          {#if dropTarget === it.id}
+            <rect class="drop" x={b.x} y={b.y} width={b.w} height={b.h} />
+          {/if}
+        {/each}
+        {#each editor.selected as it (it.id)}
+          {@const b = bbox(it)}
+          <rect class="sel" x={b.x} y={b.y} width={b.w} height={b.h} stroke-width={1.5 / scale} />
+          {#if editor.selection.length === 1 && !it.locked}
+            {#each handlesFor(it) as h (h.id)}
+              <rect
+                class="handle"
+                x={h.x - handleMm / 2}
+                y={h.y - handleMm / 2}
+                width={handleMm}
+                height={handleMm}
+                stroke-width={1 / scale}
+                style:cursor={h.cursor}
+                onpointerdown={(e) => onHandleDown(e, it, h.id)}
+                role="presentation"
+              />
+            {/each}
+          {/if}
+        {/each}
+        {#each guides as g, i (i)}
+          {#if g.axis === 'x'}
+            <line class="guide" x1={g.pos} y1={-500} x2={g.pos} y2={page.heightMm + 500} stroke-width={1 / scale} />
+          {:else}
+            <line class="guide" x1={-500} y1={g.pos} x2={page.widthMm + 500} y2={g.pos} stroke-width={1 / scale} />
+          {/if}
+        {/each}
+        {#if marquee}
+          <rect class="marquee" x={marquee.x} y={marquee.y} width={marquee.w} height={marquee.h} stroke-width={1 / scale} />
+        {/if}
+      </svg>
+    </div>
+  </div>
+  {#if editor.cropMode}
+    <div class="hint">Crop mode — drag to pan, scroll to zoom the image. Double-click or Esc to finish.</div>
+  {/if}
+</div>
+
+<style>
+  .viewport {
+    position: relative;
+    overflow: auto;
+    background: var(--canvas-bg);
+    height: 100%;
+  }
+  .stage {
+    min-width: 100%;
+    min-height: 100%;
+    display: grid;
+    place-items: center;
+    padding: 32px;
+    box-sizing: border-box;
+    width: max-content;
+    height: max-content;
+  }
+  .paper {
+    position: relative;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25), 0 8px 24px rgba(0, 0, 0, 0.08);
+    background: white;
+  }
+  .render,
+  .overlay {
+    position: absolute;
+    inset: 0;
+  }
+  .render :global(svg) {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .overlay {
+    overflow: visible;
+    touch-action: none;
+  }
+  .bg {
+    fill: transparent;
+  }
+  .hit {
+    fill: transparent;
+    stroke: transparent;
+    cursor: move;
+  }
+  .hit.crop {
+    cursor: grab;
+  }
+  .sel {
+    fill: none;
+    stroke: var(--accent);
+    pointer-events: none;
+  }
+  .handle {
+    fill: white;
+    stroke: var(--accent);
+  }
+  .guide {
+    stroke: #ec4899;
+    pointer-events: none;
+  }
+  .marquee {
+    fill: rgba(37, 99, 235, 0.08);
+    stroke: var(--accent);
+    stroke-dasharray: 2 2;
+    pointer-events: none;
+  }
+  .drop {
+    fill: rgba(37, 99, 235, 0.15);
+    stroke: var(--accent);
+    stroke-width: 0.6;
+    pointer-events: none;
+  }
+  .hint {
+    position: sticky;
+    bottom: 12px;
+    left: 0;
+    margin: 0 auto;
+    width: fit-content;
+    background: #111827;
+    color: white;
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-size: 12px;
+  }
+</style>

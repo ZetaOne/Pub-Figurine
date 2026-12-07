@@ -1,0 +1,244 @@
+// Pub-Figurine document model. All geometry is in millimetres; font sizes in
+// points. The project is plain JSON (assets are stored separately, keyed by the
+// SHA-256 of their bytes), so it is deterministic, diffable and versioned.
+
+export const FORMAT = 'pub-figurine';
+export const FORMAT_VERSION = 1;
+
+export type Id = string;
+
+export type LabelFormat = 'A' | 'a' | '(A)' | '(a)' | 'A.' | 'a.' | '1' | 'i' | 'I';
+
+export interface Style {
+  fontFamily: string;
+  labelFormat: LabelFormat;
+  labelSizePt: number;
+  labelBold: boolean;
+  /** 'outside' = in the gutter above-left of the panel; 'inside' = on the image. */
+  labelPosition: 'outside' | 'inside';
+  labelColor: string;
+  labelInsideColor: string;
+  labelOffsetMm: { x: number; y: number };
+  textSizePt: number;
+  /** Preflight thresholds (from the journal preset). */
+  minFontPt: number;
+  minDpi: number;
+}
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface ScaleBar {
+  enabled: boolean;
+  /** Bar length in micrometres. */
+  lengthUm: number;
+  position: 'br' | 'bl' | 'tr' | 'tl';
+  color: string;
+  thicknessMm: number;
+  marginMm: number;
+  showText: boolean;
+  /** Custom text; default "<length> µm". */
+  text: string;
+  fontPt: number;
+}
+
+export interface Channel {
+  /** Index along the channel axis of the stack. */
+  index: number;
+  name: string;
+  color: [number, number, number];
+  min: number;
+  max: number;
+  gamma: number;
+  enabled: boolean;
+}
+
+export interface ChannelState {
+  channels: Channel[];
+  z: number;
+  t: number;
+  invert: boolean;
+}
+
+interface Base {
+  id: Id;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  locked?: boolean;
+}
+
+export interface ImageItem extends Base {
+  type: 'image';
+  assetId: string;
+  /** Visible region in source units (pixels, or SVG user units). */
+  crop: Rect;
+  label: { enabled: boolean; text: string };
+  scaleBar: ScaleBar;
+  /** Only for stack (TIFF) assets. */
+  channels?: ChannelState;
+  /** If set, this panel is a zoom inset of another image panel. */
+  insetOf?: Id;
+  /** Draw this inset's region as a box on its parent. */
+  insetBox: { show: boolean; color: string; widthPt: number };
+  border: { show: boolean; color: string; widthPt: number };
+  pixelated: boolean;
+  /** Override pixel size in µm/px (else taken from asset metadata). */
+  umPerPx?: number;
+}
+
+export interface PlaceholderItem extends Base {
+  type: 'placeholder';
+  label: { enabled: boolean; text: string };
+}
+
+export interface TextItem extends Base {
+  type: 'text';
+  text: string;
+  sizePt: number;
+  color: string;
+  bold: boolean;
+  italic: boolean;
+  align: 'start' | 'middle' | 'end';
+  /** Rotate by -90° (vertical axis-style label). */
+  vertical: boolean;
+}
+
+export interface ShapeItem extends Base {
+  type: 'rect' | 'ellipse' | 'line' | 'arrow';
+  stroke: string;
+  strokePt: number;
+  fill: string; // 'none' allowed
+  dashed: boolean;
+}
+
+export type Item = ImageItem | PlaceholderItem | TextItem | ShapeItem;
+export type Labelled = ImageItem | PlaceholderItem;
+
+export interface Page {
+  id: Id;
+  name: string;
+  widthMm: number;
+  heightMm: number;
+  presetId: string;
+  background: string;
+  items: Item[];
+}
+
+export interface StackInfo {
+  planes: number;
+  samples: number;
+  bits: number;
+  channels: number;
+  slices: number;
+  frames: number;
+  /** Dimension order of planes, e.g. 'czt' (ImageJ) or 'zct'. */
+  order: string;
+  channelNames: string[];
+}
+
+export interface AssetMeta {
+  id: string;
+  name: string;
+  mime: string;
+  kind: 'raster' | 'stack' | 'svg';
+  width: number;
+  height: number;
+  bytes: number;
+  umPerPx?: number;
+  stack?: StackInfo;
+}
+
+export interface Project {
+  format: typeof FORMAT;
+  version: number;
+  name: string;
+  created: string;
+  modified: string;
+  style: Style;
+  pages: Page[];
+  assets: Record<string, AssetMeta>;
+}
+
+export const uid = (): Id => Math.random().toString(36).slice(2, 10);
+
+export const PT_TO_MM = 25.4 / 72;
+export const MM_PER_IN = 25.4;
+/** Arimo / Arial cap height as a fraction of the em size. */
+export const CAP_HEIGHT = 0.716;
+
+export function defaultStyle(): Style {
+  return {
+    fontFamily: 'Arimo',
+    labelFormat: 'a',
+    labelSizePt: 8,
+    labelBold: true,
+    labelPosition: 'outside',
+    labelColor: '#000000',
+    labelInsideColor: '#ffffff',
+    labelOffsetMm: { x: 0, y: 0 },
+    textSizePt: 7,
+    minFontPt: 5,
+    minDpi: 300,
+  };
+}
+
+export function defaultScaleBar(): ScaleBar {
+  return {
+    enabled: false,
+    lengthUm: 10,
+    position: 'br',
+    color: '#ffffff',
+    thicknessMm: 0.6,
+    marginMm: 1.2,
+    showText: true,
+    text: '',
+    fontPt: 6,
+  };
+}
+
+export function newPage(widthMm = 183, heightMm = 120, presetId = 'nature-double'): Page {
+  return { id: uid(), name: 'Figure 1', widthMm, heightMm, presetId, background: '#ffffff', items: [] };
+}
+
+export function newProject(name = 'Untitled figure'): Project {
+  const now = new Date().toISOString();
+  return {
+    format: FORMAT,
+    version: FORMAT_VERSION,
+    name,
+    created: now,
+    modified: now,
+    style: defaultStyle(),
+    pages: [newPage()],
+    assets: {},
+  };
+}
+
+export function isLabelled(it: Item): it is Labelled {
+  return it.type === 'image' || it.type === 'placeholder';
+}
+
+/** Throw on anything that is not a project we understand; migrate older versions. */
+export function validateProject(p: unknown): Project {
+  const o = p as Project;
+  if (!o || o.format !== FORMAT) throw new Error('Not a Pub-Figurine project file.');
+  if (typeof o.version !== 'number' || o.version > FORMAT_VERSION)
+    throw new Error(`Project version ${o.version} is newer than this app supports (${FORMAT_VERSION}).`);
+  o.style = { ...defaultStyle(), ...o.style };
+  for (const pg of o.pages) {
+    for (const it of pg.items) {
+      if (it.type === 'image') {
+        it.scaleBar = { ...defaultScaleBar(), ...it.scaleBar };
+        it.insetBox ??= { show: true, color: '#ffffff', widthPt: 0.75 };
+        it.border ??= { show: false, color: '#000000', widthPt: 0.5 };
+      }
+    }
+  }
+  return o;
+}

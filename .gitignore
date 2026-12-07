@@ -1,0 +1,8 @@
+reference-repos/
+node_modules/
+target/
+dist/
+web/public/pkg/
+web/src/pkg/
+.DS_Store
+*.log

@@ -1,0 +1,51 @@
+/// <reference lib="webworker" />
+// Runs the WASM engine off the main thread for PDF / PNG / TIFF / SVG export.
+
+import init, { Engine } from '../pkg/pubfig_engine.js';
+
+let engine: Engine | null = null;
+let ready: Promise<void> | null = null;
+
+async function setup(fontUrls: string[]) {
+  await init();
+  const e = new Engine();
+  for (const url of fontUrls) {
+    const res = await fetch(url);
+    if (res.ok) e.addFont(new Uint8Array(await res.arrayBuffer()));
+  }
+  e.setGenericFamilies('Arimo', 'Tinos', 'Cousine');
+  engine = e;
+}
+
+self.onmessage = async (ev: MessageEvent) => {
+  const msg = ev.data;
+  if (msg.op === 'init') {
+    ready = setup(msg.fonts);
+    return;
+  }
+  try {
+    await ready;
+    if (!engine) throw new Error('engine not initialised');
+    let result: unknown;
+    switch (msg.op) {
+      case 'pdf':
+        result = engine.toPdf(msg.pages, msg.title, msg.outlineText, msg.pdfa, new Uint16Array(msg.date));
+        break;
+      case 'raster':
+        result = engine.toRaster(msg.svg, msg.dpi, msg.format, msg.color, msg.compression);
+        break;
+      case 'outline':
+        result = engine.outlineSvg(msg.svg);
+        break;
+      case 'size':
+        result = engine.rasterSize(msg.svg, msg.dpi);
+        break;
+      default:
+        throw new Error(`unknown op ${msg.op}`);
+    }
+    const transfer = result instanceof Uint8Array ? [result.buffer] : [];
+    (self as unknown as Worker).postMessage({ id: msg.id, ok: true, result }, transfer as Transferable[]);
+  } catch (e) {
+    (self as unknown as Worker).postMessage({ id: msg.id, ok: false, error: String((e as Error)?.message ?? e) });
+  }
+};

@@ -1,0 +1,25 @@
+[package]
+name = "pubfig-engine"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "WebAssembly rendering and export engine for Pub-Figurine"
+repository = "https://github.com/ZetaOne/Pub-Figurine"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen = "=0.2.130"
+krilla = { version = "0.8", default-features = false, features = ["raster-images", "simple-text"] }
+krilla-svg = "0.8"
+usvg = { version = "0.47", default-features = false, features = ["text"] }
+resvg = { version = "0.47", default-features = false, features = ["text", "raster-images"] }
+tiff = "0.11"
+png = "0.18"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
