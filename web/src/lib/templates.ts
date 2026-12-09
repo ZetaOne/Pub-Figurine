@@ -65,6 +65,23 @@ export const SAMPLES: Record<string, { w: number; h: number; um?: number }> = {
   'plot-bands.svg': { w: 240, h: 250 },
   'plot-dos.svg': { w: 140, h: 250 },
   'plot-crossing.svg': { w: 300, h: 240 },
+  // Neuroscience (tools/make_samples_neuro.py)
+  'calcium-fov.jpg': { w: 512, h: 512, um: 0.8 },
+  'calcium-rois.jpg': { w: 512, h: 512, um: 0.8 },
+  'plot-dff-traces.svg': { w: 320, h: 275 },
+  'plot-dff-heatmap.svg': { w: 320, h: 250 },
+  'plot-odor-matrix.svg': { w: 260, h: 300 },
+  'plot-decoding.svg': { w: 300, h: 240 },
+  'plot-psth.svg': { w: 300, h: 260 },
+  'plot-ephys.svg': { w: 340, h: 290 },
+  'plot-fi.svg': { w: 300, h: 240 },
+  'plot-waveforms.svg': { w: 320, h: 248 },
+  'plot-acg.svg': { w: 320, h: 120 },
+  'plot-place-traj.svg': { w: 260, h: 260 },
+  'plot-ratemaps.svg': { w: 300, h: 300 },
+  'plot-place-sorted.svg': { w: 300, h: 250 },
+  'plot-tracks.svg': { w: 340, h: 220 },
+  'schematic-olfaction.svg': { w: 340, h: 210 },
 };
 
 export const sampleUrl = (name: string) => `${import.meta.env.BASE_URL}samples/${name}`;
@@ -110,6 +127,10 @@ export interface Template {
   panels: TPanel[];
   texts?: TText[];
   labelPosition?: 'outside' | 'inside';
+  /** Page colour (default white). */
+  background?: string;
+  /** Filled rectangles drawn behind everything (slide banners, accent bars). */
+  shapes?: { x: number; y: number; w: number; h: number; fill: string }[];
   /** Style overrides on top of the preset (e.g. plain "(a)" labels for physics). */
   style?: Partial<Pick<Style, 'labelBold' | 'labelSizePt' | 'labelFormat' | 'textSizePt'>>;
 }
@@ -193,6 +214,21 @@ const qubitRow = fitRow(['plot-chevron.svg', 'plot-rabi.svg', 'plot-density.svg'
 const bandRow = fitRow(['plot-bands.svg', { sample: 'plot-dos.svg', label: false }], 4, 84, 1, 0.5);
 const qdynRow = fitRow(['plot-tunnel.svg', 'plot-qho.svg', 'plot-crossing.svg'], 4, 168);
 const qbookRow = fitRow(['plot-qho.svg', 'plot-crossing.svg'], 4, 138, 1, 4);
+const ca1 = fitRow([{ sample: 'calcium-fov.jpg', bar: 100 }, { sample: 'calcium-rois.jpg', bar: 100 }, 'plot-dff-traces.svg'], 5, 172);
+const ca2 = fitRow(['plot-dff-heatmap.svg', 'plot-odor-matrix.svg', 'plot-decoding.svg'], bottom(ca1) + 6, 172);
+const od1 = fitRow(['schematic-olfaction.svg', 'plot-psth.svg'], 5, 172);
+const od2 = fitRow(['plot-odor-matrix.svg', 'plot-trajectories.svg', 'plot-decoding.svg'], bottom(od1) + 6, 172);
+const ep1 = fitRow(['plot-ephys.svg'], 5, 114);
+const ep2 = fitRow(['plot-fi.svg', 'plot-waveforms.svg'], bottom(ep1) + 6, 114);
+const plRow = fitRow(['plot-place-traj.svg', 'plot-ratemaps.svg', 'plot-place-sorted.svg'], 5, 181);
+const ssRow1 = fitRow(['plot-waveforms.svg'], 5, 83);
+const ssRow2 = fitRow(['plot-acg.svg'], bottom(ssRow1) + 6, 83);
+const navRow = fitRow(['plot-tracks.svg', 'plot-psth.svg', 'plot-decoding.svg'], 5, 174);
+// slides (16:9 page 338.67 × 190.5 mm, 14 mm margins)
+const sl3 = fitRow([{ sample: 'calcium-fov.jpg', bar: 100, label: false }, { sample: 'plot-dff-heatmap.svg', label: false }, { sample: 'plot-decoding.svg', label: false }], 40, 310.67, 14, 10);
+const slG1 = fitRow([{ sample: 'plot-psth.svg', label: false }, { sample: 'plot-fi.svg', label: false }], 34, 170, 14, 6);
+const slG2 = fitRow([{ sample: 'plot-ratemaps.svg', label: false }, { sample: 'plot-decoding.svg', label: false }], bottom(slG1) + 6, 170, 14, 6);
+const NO_LABEL = { label: false } as const;
 const PRL_K = 84 / 320; // plot-magnetisation px -> mm in the PRL template
 
 export const TEMPLATES: Template[] = [
@@ -502,6 +538,72 @@ export const TEMPLATES: Template[] = [
     ],
   },
   {
+    id: 'calcium-imaging',
+    name: 'Calcium imaging',
+    blurb: 'Field of view with ROIs and ΔF/F traces, over a sorted population heatmap, odour tuning and decoding.',
+    category: 'Neuroscience',
+    tags: ['Two-photon imaging', 'Cell Press · full width'],
+    presetId: 'cell-2',
+    widthMm: 174,
+    heightMm: bottom(ca2) + 1,
+    panels: [...ca1, ...ca2],
+  },
+  {
+    id: 'odor-coding',
+    name: 'Odour coding',
+    blurb: 'Circuit schematic and single-cell responses, then the population view: tuning matrix, trajectories, decoding.',
+    category: 'Neuroscience',
+    tags: ['Olfaction', 'Cell Press · full width'],
+    presetId: 'cell-2',
+    widthMm: 174,
+    heightMm: bottom(od2) + 1,
+    panels: [...od1, ...od2],
+  },
+  {
+    id: 'ephys',
+    name: 'Electrophysiology',
+    blurb: 'Current-clamp traces with the step protocol, f–I curves by cell type and sorted unit waveforms.',
+    category: 'Neuroscience',
+    tags: ['Patch clamp', 'J. Neurosci. · 1.5 columns'],
+    presetId: 'jneurosci-15',
+    widthMm: 116,
+    heightMm: bottom(ep2) + 1,
+    panels: [...ep1, ...ep2],
+  },
+  {
+    id: 'place-cells',
+    name: 'Place cells',
+    blurb: 'Trajectory with spikes, rate maps with peak rates, and the sorted population tiling a linear track.',
+    category: 'Neuroscience',
+    tags: ['Hippocampus', 'Nature · double column'],
+    presetId: 'nature-double',
+    widthMm: 183,
+    heightMm: bottom(plRow) + 1,
+    panels: plRow,
+  },
+  {
+    id: 'spike-sorting',
+    name: 'Spike sorting',
+    blurb: 'Single-column unit quality figure: tetrode waveforms per channel with autocorrelograms below.',
+    category: 'Neuroscience',
+    tags: ['Extracellular', 'Cell Press · 1 column'],
+    presetId: 'cell-1',
+    widthMm: 85,
+    heightMm: bottom(ssRow2) + 1,
+    panels: [...ssRow1, ...ssRow2],
+  },
+  {
+    id: 'navigation',
+    name: 'Odour-guided navigation',
+    blurb: 'Behavioural tracks in a plume next to neural responses and decoding — behaviour meets physiology.',
+    category: 'Neuroscience',
+    tags: ['Behaviour', 'J. Neurosci. · 2 columns'],
+    presetId: 'jneurosci-2',
+    widthMm: 176,
+    heightMm: bottom(navRow) + 1,
+    panels: navRow,
+  },
+  {
     id: 'network-model',
     name: 'Network model',
     blurb: 'Circuit schematic, spike raster and population trajectories over single-neuron and population analyses.',
@@ -577,6 +679,140 @@ export const TEMPLATES: Template[] = [
     panels: [...thesis1, ...thesis2],
   },
   {
+    id: 'slide-title',
+    name: 'Title slide',
+    blurb: 'Dark title slide with an accent bar, author line and a full-bleed image on the right.',
+    category: 'Slides',
+    tags: ['Slides', '16:9'],
+    presetId: 'slide-169',
+    widthMm: 338.67,
+    heightMm: 190.5,
+    labelPosition: 'inside',
+    background: '#16193a',
+    shapes: [{ x: 14, y: 56, w: 3, h: 46, fill: '#d0346b' }],
+    panels: [{ x: 196, y: 0, w: 142.67, h: 190.5, sample: 'calcium-fov.jpg', ...NO_LABEL }],
+    texts: [
+      { text: 'Odour coding in the\nolfactory bulb', x: 24, y: 55, size: 36, bold: true, color: '#ffffff' },
+      { text: 'Population dynamics across sniff cycles', x: 24, y: 89, size: 18, color: '#c8cbe0' },
+      { text: 'A. Author · B. Author · C. Author', x: 24, y: 150, size: 16, color: '#ffffff' },
+      { text: 'Institute of Neuroscience · Lab meeting, 2026', x: 24, y: 160, size: 14, color: '#9aa0c0' },
+    ],
+  },
+  {
+    id: 'slide-two-col',
+    name: 'Result slide: image + plot',
+    blurb: 'Headline, an image with scale bar beside its quantification, and a key-result banner.',
+    category: 'Slides',
+    tags: ['Slides', '16:9'],
+    presetId: 'slide-169',
+    widthMm: 338.67,
+    heightMm: 190.5,
+    labelPosition: 'inside',
+    shapes: [{ x: 14, y: 163, w: 310.67, h: 16, fill: '#fdeef4' }],
+    panels: [
+      { x: 14, y: 36, w: 120, h: 120, sample: 'calcium-rois.jpg', bar: 100, ...NO_LABEL },
+      { x: 150, y: 36, w: 120 * (320 / 275), h: 120, sample: 'plot-dff-traces.svg', ...NO_LABEL },
+    ],
+    texts: [
+      { text: 'Mitral cells respond sparsely to odours', x: 14, y: 12, size: 28, bold: true },
+      { text: 'Key result: each odour activates a distinct subset of cells', x: 20, y: 166.5, size: 16, bold: true, color: '#b42a5b' },
+    ],
+  },
+  {
+    id: 'slide-three',
+    name: 'Three-step story',
+    blurb: 'Headline over three equal-height panels, each with a short caption — data → analysis → result.',
+    category: 'Slides',
+    tags: ['Slides', '16:9'],
+    presetId: 'slide-169',
+    widthMm: 338.67,
+    heightMm: 190.5,
+    labelPosition: 'inside',
+    panels: sl3,
+    texts: [
+      { text: 'From images to odour identity', x: 14, y: 12, size: 28, bold: true },
+      ...(['1 · Image the bulb', '2 · Extract responses', '3 · Decode the odour'] as const).map((t, i) => ({ text: t, x: sl3[i].x + sl3[i].w / 2, y: bottom(sl3) + 6, size: 16, bold: true, align: 'middle' as const })),
+      ...(['GCaMP field of view, 410 µm', '120 neurons sorted by latency', 'Population beats single cells'] as const).map((t, i) => ({ text: t, x: sl3[i].x + sl3[i].w / 2, y: bottom(sl3) + 15, size: 14, color: '#555555', align: 'middle' as const })),
+    ],
+  },
+  {
+    id: 'slide-grid',
+    name: 'Data grid + bullets',
+    blurb: 'Four plots in a 2 × 2 grid with the take-home points listed beside them.',
+    category: 'Slides',
+    tags: ['Slides', '16:9'],
+    presetId: 'slide-169',
+    widthMm: 338.67,
+    heightMm: 190.5,
+    labelPosition: 'inside',
+    panels: [...slG1, ...slG2],
+    texts: [
+      { text: 'Summary of results', x: 14, y: 12, size: 28, bold: true },
+      {
+        text: '• Odour responses are fast\n   and sparse\n\n• Fast-spiking cells reach\n   higher rates\n\n• Place fields tile the arena\n\n• The population decodes\n   odour within 1 s',
+        x: 198,
+        y: 40,
+        size: 18,
+      },
+    ],
+  },
+  {
+    id: 'slide-key',
+    name: 'Key number',
+    blurb: 'One plot and one big number — for the single result the audience should remember.',
+    category: 'Slides',
+    tags: ['Slides', '16:9'],
+    presetId: 'slide-169',
+    widthMm: 338.67,
+    heightMm: 190.5,
+    labelPosition: 'inside',
+    shapes: [{ x: 200, y: 44, w: 2.5, h: 96, fill: '#d0346b' }],
+    panels: [{ x: 14, y: 36, w: 175, h: 140, sample: 'plot-decoding.svg', ...NO_LABEL }],
+    texts: [
+      { text: 'Decoding is fast', x: 14, y: 12, size: 28, bold: true },
+      { text: '6.6×', x: 210, y: 44, size: 80, bold: true, color: '#d0346b' },
+      { text: 'above chance at identifying\nthe odour within 1 s', x: 210, y: 82, size: 20 },
+      { text: 'n = 120 neurons · 8 odours · 3 mice', x: 210, y: 128, size: 14, color: '#666666' },
+    ],
+  },
+  {
+    id: 'slide-methods',
+    name: 'Methods overview',
+    blurb: 'A large schematic with numbered steps — how the experiment works, in one slide.',
+    category: 'Slides',
+    tags: ['Slides', '16:9'],
+    presetId: 'slide-169',
+    widthMm: 338.67,
+    heightMm: 190.5,
+    labelPosition: 'inside',
+    panels: [{ x: 14, y: 40, w: 186, h: 186 * (210 / 340), sample: 'schematic-olfaction.svg', ...NO_LABEL }],
+    texts: [
+      { text: 'How we measured it', x: 14, y: 12, size: 28, bold: true },
+      { text: '1   Present 8 odours in random order\n\n2   Image GCaMP in mitral cells\n\n3   Extract ROIs and ΔF/F\n\n4   Decode odour identity', x: 212, y: 48, size: 18 },
+    ],
+  },
+  {
+    id: 'slide-compare-43',
+    name: 'Side-by-side comparison (4:3)',
+    blurb: 'Two conditions next to each other with headers and a caption, on a 4:3 slide.',
+    category: 'Slides',
+    tags: ['Slides', '4:3'],
+    presetId: 'slide-43',
+    widthMm: 254,
+    heightMm: 190.5,
+    labelPosition: 'inside',
+    panels: [
+      { x: 14, y: 44, w: 108, h: 108, sample: 'histology-he.jpg', crop: [0.05, 0.05, 0.5, 0.667], bar: 50, ...NO_LABEL },
+      { x: 132, y: 44, w: 108, h: 108, sample: 'histology-he.jpg', crop: [0.45, 0.3, 0.5, 0.667], bar: 50, ...NO_LABEL },
+    ],
+    texts: [
+      { text: 'Control vs lesion', x: 14, y: 12, size: 28, bold: true },
+      { text: 'Control', x: 68, y: 34, size: 18, bold: true, align: 'middle', color: '#2b4fc7' },
+      { text: 'Lesion', x: 186, y: 34, size: 18, bold: true, align: 'middle', color: '#d0346b' },
+      { text: 'H&E, same magnification · gland density is reduced after lesion', x: 127, y: 160, size: 14, align: 'middle', color: '#555555' },
+    ],
+  },
+  {
     id: 'slide-physics',
     name: 'Physics talk slide',
     blurb: '16:9 slide: a large space–time plot with four supporting results.',
@@ -633,7 +869,14 @@ function textItem(t: TText, family: string): TextItem {
  * for a panel's example image, or null to leave an empty placeholder.
  */
 export function buildPage(t: Template, family: string, asset: (sample: string) => string | null): Page {
-  const items: Item[] = [];
+  const items: Item[] = (t.shapes ?? []).map((r) => ({
+    id: uid(),
+    type: 'rect' as const,
+    ...r,
+    stroke: 'none',
+    strokePt: 0,
+    dashed: false,
+  }));
   const ids: string[] = [];
   for (const p of t.panels) {
     const id = uid();
@@ -668,7 +911,7 @@ export function buildPage(t: Template, family: string, asset: (sample: string) =
     items.push(img);
   }
   for (const tx of t.texts ?? []) items.push(textItem(tx, family));
-  return { id: uid(), name: 'Figure 1', widthMm: t.widthMm, heightMm: t.heightMm, presetId: t.presetId, background: '#ffffff', items };
+  return { id: uid(), name: 'Figure 1', widthMm: t.widthMm, heightMm: t.heightMm, presetId: t.presetId, background: t.background ?? '#ffffff', items };
 }
 
 export function templateProject(t: Template, asset: (sample: string) => string | null): Project {
@@ -679,7 +922,7 @@ export function templateProject(t: Template, asset: (sample: string) => string |
   if (pr?.labelSizePt) p.style.labelSizePt = pr.labelSizePt;
   if (pr?.minDpi) p.style.minDpi = pr.minDpi;
   if (t.labelPosition) p.style.labelPosition = t.labelPosition;
-  if (t.presetId === 'slide-169') {
+  if (t.presetId.startsWith('slide')) {
     p.style.minFontPt = 14;
     p.style.labelSizePt = 18;
     p.style.textSizePt = 18;
