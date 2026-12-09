@@ -70,6 +70,8 @@ How it behaves:
 
 ### Layout and text
 
+![Annotation tools: blot labels with lanes, treatments and kDa markers; groups; LaTeX maths; the icon library; ROIs with names, fills and areas](docs/media/annotation-tools.gif)
+
 - Panel grids with gutters and merged cells.
 - **Layout strings:** type `AAB/CCD` (or one row per line) to get panels that span cells: repeat a letter to merge, `.` leaves a gap.
 - Snapping with guides, align, distribute and match size.
@@ -120,6 +122,8 @@ How it behaves:
   - Scripts read the selected panel and add results to the figure. matplotlib plots stay vector.
 
 ### Export
+
+![Channel grid from file names, the reused-panel check (copies and enlarged, rotated crops) and EPS export](docs/media/channels-checks-eps.gif)
 
 - **PDF:** vector, with fonts subset and embedded or converted to outlines. Optional PDF/A-2b, or PDF/X-4 with a CMYK output intent (best effort, not certified).
 - **TIFF:**
