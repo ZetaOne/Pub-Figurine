@@ -5,9 +5,10 @@
 
 import type { ImageSource } from './assets';
 import type { Rect } from './model';
-import { bbox, computeLabels } from './layout';
+import { pathOf } from './groups';
+import { bbox, computeLabels, unionBox } from './layout';
 import { colorAt, niceTicks } from './colormaps';
-import { CAP_HEIGHT, PT_TO_MM, UNIT_UM, type ArrowHead, type ColorbarItem, type ImageItem, type Item, type Page, type Project, type ScaleUnit, type ShapeItem, type TextItem } from './model';
+import { CAP_HEIGHT, isLabelled, PT_TO_MM, UNIT_UM, type ArrowHead, type ColorbarItem, type ImageItem, type Item, type Page, type Project, type ScaleUnit, type ShapeItem, type TextItem } from './model';
 
 export interface RenderOptions {
   mode: 'preview' | 'export';
@@ -419,7 +420,13 @@ export function renderLabels(page: Page, project: Project, mode: RenderOptions['
     if (!text || it.hidden) continue;
     // Empty placeholders keep their letter (so lettering is stable) but print nothing.
     if (mode === 'export' && it.type === 'placeholder') continue;
-    const b = bbox(it);
+    let b = bbox(it);
+    // A blot and its lane labels / markers: the letter goes at the top-left of the whole block.
+    if (st.labelPosition !== 'inside' && isLabelled(it) && it.label.block) {
+      const p = pathOf(it);
+      const block = p.length ? page.items.filter((i) => !i.hidden && i.type !== 'image' && i.type !== 'placeholder' && p.every((g, k) => pathOf(i)[k] === g)) : [];
+      if (block.length) b = unionBox([it, ...block]);
+    }
     let x: number, y: number, color: string;
     if (st.labelPosition === 'inside') {
       x = b.x + 1.2 + st.labelOffsetMm.x;

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { DRAG_TYPE, folder, liveSupported, type DirNode, type Entry } from '../lib/folder.svelte';
+  import { channelSets, type RGB } from '../lib/folderMatch';
   import { editor } from '../lib/store.svelte';
   import { downloadLayout } from '../lib/exporter';
   import Icon from './Icon.svelte';
@@ -36,6 +37,23 @@
     io.observe(node);
     return { destroy: () => io.disconnect() };
   }
+  // Channel grid: files like Field01_DAPI.tif, Field01_GFP.tif in the chosen folder.
+  const chanSet = $derived.by(() => {
+    folder.count;
+    return folder.root ? channelSets(folder.files, current) : null;
+  });
+  let gridColors = $state<Record<string, string>>({});
+  let gridIn = $state<Record<string, boolean>>({});
+  let gridMerge = $state(true);
+  let gridHeaders = $state(true);
+  const hexOf = (c: RGB) => `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+  const rgbOf = (h: string): RGB => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) as RGB;
+  function makeGrid() {
+    const colors: Record<string, RGB> = {};
+    for (const [k, v] of Object.entries(gridColors)) colors[k] = rgbOf(v);
+    folder.channelGrid(current, { merge: gridMerge, headers: gridHeaders, colors, inMerge: { ...gridIn } });
+  }
+
   const urlOf = (e: Entry) => urls[`${e.path}|${e.modified}|${e.size}`];
 
   function drag(ev: DragEvent, e: Entry) {
@@ -109,6 +127,28 @@
       {/if}
     </section>
 
+    {#if chanSet}
+      <section>
+        <h3>Channel grid</h3>
+        <p class="note">
+          “{current || folder.name}” has {chanSet.fields.length} field{chanSet.fields.length > 1 ? 's' : ''} of view × {chanSet.channels.length} channels. One row per field, one column per
+          channel (same display range in every row), plus a merge.
+        </p>
+        <div class="chans">
+          {#each chanSet.channels as ch (ch.name)}
+            <label class="chan" title="Colour in the merge">
+              <input type="checkbox" checked={gridIn[ch.name] ?? !ch.transmitted} onchange={(e) => (gridIn[ch.name] = e.currentTarget.checked)} disabled={!gridMerge} />
+              <input type="color" value={gridColors[ch.name] ?? hexOf(ch.color)} oninput={(e) => (gridColors[ch.name] = e.currentTarget.value)} disabled={!gridMerge} />
+              {ch.name}
+            </label>
+          {/each}
+        </div>
+        <label class="opt"><input type="checkbox" bind:checked={gridMerge} /> Merge column (ticked channels)</label>
+        <label class="opt"><input type="checkbox" bind:checked={gridHeaders} /> Channel and field names as headers</label>
+        <button onclick={makeGrid}>Make channel grid</button>
+      </section>
+    {/if}
+
     <section class="treesec">
       <input class="search" type="search" placeholder="Filter files…" bind:value={query} />
       {#if selImage}
@@ -160,6 +200,35 @@
 {/snippet}
 
 <style>
+  .chans {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 4px 0 6px;
+  }
+  .chan {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+    border: 1px solid var(--line, #ddd);
+    border-radius: 6px;
+    padding: 2px 6px 2px 4px;
+  }
+  .chan input[type='color'] {
+    width: 18px;
+    height: 18px;
+    padding: 0;
+    border: none;
+    background: none;
+  }
+  .opt {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12.5px;
+    margin: 3px 0;
+  }
   .side {
     padding: 6px 0;
     display: flex;

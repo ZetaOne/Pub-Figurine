@@ -8,10 +8,11 @@
 // Firefox/Safari: a folder upload is a snapshot; "Rescan" picks it again.
 
 import { processedDims } from './adjust';
-import { defaultChannels, getAsset, registerAsset } from './assets';
-import { IMAGE_RE, labelLetter, lettersIn, resolveLink, type FileEntry } from './folderMatch';
+import { addHeaders } from './actions';
+import { defaultChannels, getAsset, intensityOf, mergePng, percentiles, registerAsset } from './assets';
+import { channelSets, IMAGE_RE, labelLetter, lettersIn, resolveLink, type FileEntry, type RGB } from './folderMatch';
 import { computeLabels, coverCrop } from './layout';
-import type { AssetMeta, FileLink, ImageItem, Item, Page, PlaceholderItem } from './model';
+import { PT_TO_MM, type AssetMeta, type FileLink, type ImageItem, type Item, type Page, type PlaceholderItem } from './model';
 import { editor } from './store.svelte';
 
 export interface Entry extends FileEntry {
@@ -126,6 +127,15 @@ function swapAsset(it: ImageItem, meta: AssetMeta) {
     if (it.channels?.channels.length !== meta.stack?.channels) it.channels = defaultChannels(meta);
   } else it.channels = undefined;
   it.assetId = meta.id;
+}
+
+export interface ChannelGridOpts {
+  merge: boolean;
+  headers: boolean;
+  /** Merge colour per channel name (default: the suggested colour). */
+  colors: Record<string, RGB>;
+  /** Channels in the merge (default: all but transmitted light). */
+  inMerge: Record<string, boolean>;
 }
 
 class Folder {
@@ -296,6 +306,7 @@ class Folder {
     const changed: string[] = [];
     for (const page of editor.project.pages) {
       for (const it of page.items) {
+        if (it.type === 'image' && it.merge && (await this.#refreshMerge(it, cache))) changed.push(`${it.merge.sources.length}-channel merge`);
         if (it.type !== 'image' || !it.link) continue;
         const e = resolveLink(it.link.path, this.files);
         if (!e || same(it.link, e)) continue;
@@ -342,6 +353,125 @@ class Folder {
       done.push(e.name);
     }
     return done;
+  }
+
+  /** Rebuild a merge panel when one of its source files changed. Returns true when it did. */
+  async #refreshMerge(it: ImageItem, cache: Map<string, AssetMeta>): Promise<boolean> {
+    const srcs = it.merge!.sources;
+    const now = srcs.map((s) => resolveLink(s.path, this.files));
+    if (now.some((e) => !e) || now.every((e, k) => same(srcs[k].link, e!))) return false;
+    const metas = await Promise.all(now.map((e) => this.#load(e!, cache)));
+    if (metas.some((m) => !m)) return false;
+    const bytes = await mergePng(srcs.map((s, k) => ({ id: metas[k]!.id, color: s.color, min: s.min, max: s.max })));
+    if (!bytes) return false;
+    const meta = await registerAsset(bytes, getAsset(it.assetId)?.meta.name ?? 'merge.png');
+    editor.project.assets[meta.id] = meta;
+    if (meta.id !== it.assetId) swapAsset(it, meta);
+    srcs.forEach((s, k) => (s.link = linkOf(now[k]!)));
+    return true;
+  }
+
+  /**
+   * Build a channel grid from files such as Field01_DAPI.tif, Field01_GFP.tif …:
+   * one row per field of view, one column per channel (same display range in every row), plus a colour merge.
+   */
+  channelGrid(dir: string, opts: ChannelGridOpts) {
+    return this.#serial(() => this.#channelGrid(dir, opts));
+  }
+
+  async #channelGrid(dir: string, o: ChannelGridOpts) {
+    const set = channelSets(this.files, dir);
+    if (!set) return;
+    editor.busy = 'Building the channel grid…';
+    try {
+      const cache = new Map<string, AssetMeta>();
+      const metas = new Map<string, AssetMeta>();
+      for (const f of set.fields) for (const e of f.files.values()) {
+        const m = await this.#load(e, cache);
+        if (m) metas.set(e.path, m);
+      }
+      // One display range per channel, wide enough for every field (rows stay comparable).
+      const ranges = new Map<string, [number, number]>();
+      for (const ch of set.channels) {
+        let lo = Infinity, hi = -Infinity;
+        for (const f of set.fields) {
+          const e = f.files.get(ch.name);
+          const px = e && metas.get(e.path) ? intensityOf(metas.get(e.path)!.id) : null;
+          if (!px) continue;
+          const [a, b] = percentiles(px.data, 0.001, 0.999);
+          lo = Math.min(lo, a);
+          hi = Math.max(hi, b);
+        }
+        if (hi > lo) ranges.set(ch.name, [lo, hi]);
+      }
+      const merged = set.channels.filter((c) => o.inMerge[c.name] ?? !c.transmitted);
+      const withMerge = o.merge && merged.length >= 2;
+
+      if (editor.page.items.length) editor.addPage();
+      const pg = editor.page;
+      const st = editor.project.style;
+      const textMm = Math.max(st.minFontPt, st.textSizePt) * PT_TO_MM;
+      const labelSpace = st.labelPosition === 'outside' ? st.labelSizePt * PT_TO_MM + 1.5 : 0;
+      const gap = 1.2;
+      const left = o.headers ? textMm + 2.5 : 1;
+      const top = (o.headers ? textMm + 2 : 1) + labelSpace;
+      const cols = set.channels.length + (withMerge ? 1 : 0);
+      const w = (pg.widthMm - left - 1 - gap * (cols - 1)) / cols;
+      const firstMeta = metas.values().next().value;
+      const h = firstMeta ? (w * firstMeta.height) / firstMeta.width : w;
+
+      const made: ImageItem[] = [];
+      let y = top;
+      for (const f of set.fields) {
+        const row: ImageItem[] = [];
+        set.channels.forEach((ch, c) => {
+          const e = f.files.get(ch.name);
+          const meta = e && metas.get(e.path);
+          if (!e || !meta) return;
+          const it = editor.imageItemFor(meta, { x: left + c * (w + gap), y, w, h });
+          it.link = linkOf(e);
+          const r = ranges.get(ch.name);
+          if (r && meta.kind === 'stack' && it.channels?.channels.length === 1) {
+            Object.assign(it.channels.channels[0], { min: r[0], max: r[1], color: [255, 255, 255], name: ch.name });
+          } else if (r && meta.kind === 'raster' && (r[0] > 0 || r[1] < 255)) {
+            it.adjust = [{ op: 'levels', black: r[0], white: r[1], gamma: 1, out_black: 0, out_white: 255 }];
+          }
+          row.push(it);
+        });
+        if (withMerge) {
+          const srcs = merged.flatMap((ch) => {
+            const e = f.files.get(ch.name);
+            const meta = e && metas.get(e.path);
+            const r = ranges.get(ch.name);
+            return e && meta && r ? [{ e, meta, ch, r }] : [];
+          });
+          const color = (name: string, fallback: RGB) => o.colors[name] ?? fallback;
+          const bytes = srcs.length >= 2 ? await mergePng(srcs.map((s) => ({ id: s.meta.id, color: color(s.ch.name, s.ch.color), min: s.r[0], max: s.r[1] }))) : null;
+          if (bytes) {
+            const meta = await registerAsset(bytes, `${f.field || 'image'} merge.png`);
+            editor.project.assets[meta.id] = meta;
+            const it = editor.imageItemFor(meta, { x: left + set.channels.length * (w + gap), y, w, h });
+            it.merge = { sources: srcs.map((s) => ({ path: s.e.path, link: linkOf(s.e), color: color(s.ch.name, s.ch.color), min: s.r[0], max: s.r[1] })) };
+            row.push(it);
+          }
+        }
+        // One label per row (on its first panel).
+        row.forEach((it, k) => (it.label = { enabled: k === 0, text: '' }));
+        made.push(...row);
+        y += h + gap + labelSpace;
+      }
+      if (!made.length) return;
+      pg.items.push(...made);
+      pg.heightMm = Math.max(10, +(y - gap - labelSpace + 1).toFixed(2));
+      editor.commit();
+      if (o.headers) {
+        const named = set.fields.some((f) => f.field);
+        addHeaders(made, [...set.channels.map((c) => c.name), ...(withMerge ? ['Merge'] : [])], named ? set.fields.map((f) => f.field) : []);
+      }
+      editor.flash(`Channel grid: ${set.fields.length} field(s) × ${set.channels.length} channel(s)${withMerge ? ' + merge' : ''}, same display range per channel in every row — it follows the folder.`);
+    } finally {
+      editor.busy = '';
+    }
   }
 
   /** Fill (and keep filling) the current page's panels from a folder, by letter. */

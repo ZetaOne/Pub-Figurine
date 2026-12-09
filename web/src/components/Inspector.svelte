@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { units } from '../lib/groups';
+  import { pathOf, units } from '../lib/groups';
   import {
     addBracket, addColorbar, addHeaders, columnCount, rowCount, addInset, applyPreset, arrangeSelected, clearPanel, createGrid, fitPageHeight, fitText, fitToCrop, mergeCells, resetCrop, setFigureFont, setTextFont, splitChannels,
   } from '../lib/actions';
@@ -7,6 +7,7 @@
   import { printedSizes } from '../lib/svgfont';
   import ColormapSelect from './ColormapSelect.svelte';
   import StackTools from './StackTools.svelte';
+  import BlotTools from './BlotTools.svelte';
   import { COLORMAPS } from '../lib/colormaps';
   import FontPicker from './FontPicker.svelte';
   import ColorField from './ColorField.svelte';
@@ -213,6 +214,9 @@
         <section>
           <h3>Panel label</h3>
           <label class="check"><input type="checkbox" bind:checked={one.label.enabled} onchange={commit} /> Show label</label>
+          {#if pathOf(one).length && st.labelPosition !== 'inside'}
+            <label class="check" title="Put the letter at the top-left of the panel together with its group's labels and markers"><input type="checkbox" checked={!!one.label.block} onchange={(e) => { one.label.block = e.currentTarget.checked || undefined; commit(); }} /> Letter the whole group</label>
+          {/if}
           <label class="field">Override text <input placeholder="automatic" bind:value={one.label.text} onchange={commit} /></label>
         </section>
       {/if}
@@ -382,6 +386,12 @@
           <section>
             <h3>Stack &amp; labels</h3>
             <StackTools item={one} />
+          </section>
+        {/if}
+
+        {#if info.meta.kind !== 'svg' && !one.insetOf}
+          <section>
+            <BlotTools item={one} />
           </section>
         {/if}
 

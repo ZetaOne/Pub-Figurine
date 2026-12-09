@@ -1,10 +1,11 @@
 // Higher-level editing operations used by the inspector and menus.
 
+import { angledBox, bandSignal, ladderBands, laneCentres, type Signal } from './blot';
 import { pathOf, setPath } from './groups';
-import { getAsset, sourceSize } from './assets';
+import { getAsset, renderPixels, sourceSize } from './assets';
 import { ensureFont, noteRecent } from './fonts.svelte';
 import { arrangeInGrid, gridCells, makePlaceholders, readingOrder, unionBox, type GridSpec, layoutCells, type LayoutArea } from './layout';
-import { PT_TO_MM, uid, type ImageItem, type Item, type PlaceholderItem, type TextItem } from './model';
+import { PT_TO_MM, uid, type ImageItem, type Item, type PlaceholderItem, type ShapeItem, type TextItem } from './model';
 import { presetById } from './presets';
 import { measureText } from './render';
 import { editor } from './store.svelte';
@@ -452,3 +453,135 @@ export function addHeaders(items: Item[], colNames: string[], rowNames: string[]
 
 export const columnCount = (items: Item[]) => bands(items, 'x').length;
 export const rowCount = (items: Item[]) => bands(items, 'y').length;
+
+// ---------- blot mode ----------
+
+export interface BlotOpts {
+  /** Number of lanes (raised to the number of labels / marks given). */
+  lanes: number;
+  labels: string[];
+  style: 'horizontal' | 'angled' | 'vertical';
+  /** Treatment rows above the blot (e.g. Drug + − +). */
+  rows: { name: string; marks: string[] }[];
+  /** Molecular-weight markers in kDa, largest first. */
+  markers: number[];
+  /** Ladder lane (1-based) to put the markers on its bands; 0 = spread evenly. */
+  ladderLane: number;
+  side: 'left' | 'right';
+  /** Find the lanes in the image (else evenly spaced). */
+  detect: boolean;
+}
+
+/** Lane labels, treatment rows and kDa markers around a blot panel. Returns a note on what was detected. */
+export function addBlotLabels(it: ImageItem, o: BlotOpts): string {
+  const st = editor.project.style;
+  const fs = Math.max(st.minFontPt, st.textSizePt);
+  const n = Math.max(o.lanes, o.labels.length, ...o.rows.map((r) => r.marks.length), 1);
+  // The blot's pixels (as shown, crop included), for lanes and ladder bands.
+  let sig: Signal | null = null;
+  try {
+    const meta = getAsset(it.assetId)?.meta;
+    if (meta && meta.kind !== 'svg') {
+      const step = Math.max(1, Math.ceil(Math.max(meta.width, meta.height) / 1200));
+      const px = renderPixels(it, step);
+      sig = bandSignal(px.data, px.w, px.h, { x: it.crop.x / step, y: it.crop.y / step, w: it.crop.w / step, h: it.crop.h / step });
+    }
+  } catch {
+    sig = null;
+  }
+  const lanes = laneCentres(o.detect ? sig : null, n);
+  const laneX = lanes.at.map((f) => it.x + f * it.w);
+  const made: Item[] = [];
+  /** Marker group of each tick and value. */
+  const markerOf = new Map<Item, string>();
+  const text = (t: string, size = fs) => newText(t, { x: 0, y: 0 }, size);
+
+  // Above the blot, bottom-up: treatment rows (last row nearest the blot), then lane labels.
+  let y = it.y - 0.8;
+  for (const row of [...o.rows].reverse()) {
+    let th = 0;
+    row.marks.forEach((m, i) => {
+      if (i >= n) return;
+      const t = text(m);
+      t.align = 'middle';
+      t.x = laneX[i] - t.w / 2;
+      t.y = y - t.h;
+      th = Math.max(th, t.h);
+      made.push(t);
+    });
+    if (row.name) {
+      const t = text(row.name);
+      t.align = 'end';
+      t.x = it.x - 1.2 - t.w;
+      t.y = y - t.h;
+      th = Math.max(th, t.h);
+      made.push(t);
+    }
+    y -= th + 0.3;
+  }
+  o.labels.forEach((l, i) => {
+    if (i >= n || !l) return;
+    const t = text(l);
+    if (o.style === 'vertical') {
+      t.vertical = true;
+      fitText(t);
+      t.x = laneX[i] - t.w / 2;
+      t.y = y - t.h;
+    } else if (o.style === 'angled') {
+      Object.assign(t, angledBox(laneX[i] - 0.4, y - 0.4, t.w, t.h, -45));
+      t.rotation = -45;
+    } else {
+      t.align = 'middle';
+      t.x = laneX[i] - t.w / 2;
+      t.y = y - t.h;
+    }
+    made.push(t);
+  });
+
+  // Markers: a tick at the edge and the value beside it; the top one carries the unit.
+  let bands: number[] | null = null;
+  if (o.markers.length) {
+    if (o.ladderLane > 0 && o.ladderLane <= n && sig) bands = ladderBands(sig, lanes.at[o.ladderLane - 1], 1 / n, o.markers.length);
+    const ys = bands ?? o.markers.map((_, k) => (o.markers.length === 1 ? 0.5 : 0.1 + (0.8 * k) / (o.markers.length - 1)));
+    const right = o.side === 'right';
+    o.markers.forEach((v, k) => {
+      const my = it.y + ys[k] * it.h;
+      const x0 = right ? it.x + it.w : it.x - 1.5;
+      const tick: ShapeItem = { id: uid(), type: 'line', x: x0, y: my, w: 1.5, h: 0, stroke: '#000000', strokePt: 0.5, fill: 'none', dashed: false };
+      const t = text(k === 0 ? `${v} kDa` : `${v}`, Math.max(st.minFontPt, fs - 1));
+      t.align = right ? 'start' : 'end';
+      t.x = right ? it.x + it.w + 2 : it.x - 2 - t.w;
+      t.y = my - t.h / 2;
+      // Each marker (tick + value) moves as one, inside the blot's group.
+      const g = uid();
+      made.push(tick, t);
+      markerOf.set(tick, g);
+      markerOf.set(t, g);
+    });
+  }
+
+  // The blot and its labels form one group; each marker is a group inside it.
+  joinGroup(it, made);
+  // The panel letter goes at the top-left of the labelled blot, not of the bare image.
+  it.label.block = true;
+  for (const [m, g] of markerOf) setPath(m, [...pathOf(m), g]);
+
+  // Make room: move everything right/down when the labels run off the page.
+  const pg = editor.page;
+  const u = unionBox(made);
+  const dx = Math.max(0, 0.5 - u.x), dy = Math.max(0, 0.5 - u.y);
+  if (dx || dy) {
+    for (const i of [...pg.items, ...made]) {
+      i.x += dx;
+      i.y += dy;
+    }
+    pg.heightMm = +(pg.heightMm + dy).toFixed(2);
+  }
+  editor.addItems(made);
+  editor.select(editor.withGroups([it.id]));
+  const notes = [
+    lanes.detected ? `${n} lanes found in the image` : `${n} lanes spaced evenly${o.detect ? ' (the image did not show them clearly)' : ''}`,
+    o.markers.length ? (bands ? 'markers placed on the ladder bands' : 'markers spaced evenly: drag each into place (click twice to pick one)') : '',
+  ].filter(Boolean);
+  return notes.join('; ');
+}

@@ -34,6 +34,7 @@ Link a folder on your computer, such as the one your Python or R scripts save pl
 - **Same file:** when a script overwrites `fig3/c.svg`, panel c updates within about 2 seconds.
 - **Newer version:** when `b_v2.svg` (or `b-v3.svg`, `b v4.svg`) appears next to `b.svg`, the panel switches to the highest version.
 - **Panel letters:** **Fill panels by letter** puts `a.png`, `panel_b.tif`, `fig1c.svg`, `(d).jpg` … into panels (a), (b), (c), (d). New files keep filling empty panels after that.
+- **Channel grid:** for a folder of microscope channels (`Field01_DAPI.tif`, Fiji `C1-…`, MetaMorph `…_w1DAPI…`, `…_ch2…`, `…_488…`), **Make channel grid** builds one row per field of view and one column per channel, plus a colour merge. Each channel gets the same display range in every row. Channel and field names become headers, and you choose which channels go into the merge and their colours. When a channel file changes, its merge is rebuilt.
 
 ![Linked folder: fill panels by letter, then live updates when files change](docs/media/linked-folder.gif)
 
@@ -74,6 +75,7 @@ How it behaves:
 - Snapping with guides, align, distribute and match size.
 - Arrange panels in reading order.
 - **Format painter:** copy a panel's style (label, border, scale bar, adjustments, channels) or a text or shape style, and paste it onto others (Ctrl+Alt+C / Ctrl+Alt+V). Paste size, width or height, and swap two panels.
+- **Blot labels:** select a blot and open **Blot labels**. Give the lane names (horizontal, angled or vertical), treatment rows such as `Drug: + − +`, and marker sizes in kDa. Lanes are found in the image when they are clear and spaced evenly otherwise. Choose the ladder lane and the markers are placed on its bands. Everything is grouped with the blot, and the panel letter moves to the top-left of the labelled block.
 - **Groups:** select a panel and its annotations and press Ctrl+G. Groups can be nested. A click selects the whole group, and each further click goes one level in, down to a single item. Drag a group's corner handles to scale it (text keeps its size). Align, distribute, match size, arrange in grid and swap treat each group as one unit. Channel names, depth/time stamps and montage stamps are grouped with their panel automatically.
 - **Layers:** hide any item with the eye icon; hidden items are skipped in labels, export and checks.
 - **Lines and arrows:** filled, open, stealth, bar and dot heads at either end, with a size multiplier.

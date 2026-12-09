@@ -587,3 +587,71 @@ export async function exportSource(item: ImageItem, family?: string): Promise<Im
   c.getContext('2d')!.drawImage(src, b.x, b.y, b.w, b.h, 0, 0, b.w, b.h);
   return { href: await canvasToDataUri(c), ...b };
 }
+
+// ---------- single-channel intensities (channel grids from separate files) ----------
+
+/** Raw intensities of a file: a TIFF's first channel (middle slice), or a picture's brightest of R, G, B. */
+export function intensityOf(id: string): { data: Uint16Array | Uint8Array; w: number; h: number; maxValue: number } | null {
+  const rt = store.get(id);
+  if (!rt) return null;
+  const { width: w, height: h } = rt.meta;
+  if (rt.meta.kind === 'stack' && rt.planes && rt.meta.stack) {
+    const s = rt.meta.stack;
+    const p = planeIndex(s, 0, Math.floor(s.slices / 2), 0) * w * h;
+    return { data: rt.planes.subarray(p, p + w * h), w, h, maxValue: s.bits === 8 ? 255 : s.bits >= 16 ? 65535 : (1 << s.bits) - 1 };
+  }
+  if (!rt.bitmap) return null;
+  const c = new OffscreenCanvas(w, h);
+  const ctx = c.getContext('2d')!;
+  ctx.drawImage(rt.bitmap, 0, 0);
+  const rgba = ctx.getImageData(0, 0, w, h).data;
+  const out = new Uint8Array(w * h);
+  for (let i = 0; i < out.length; i++) out[i] = Math.max(rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]);
+  return { data: out, w, h, maxValue: 255 };
+}
+
+/** Low and high percentiles (fractions) of intensities. */
+export function percentiles(data: Uint16Array | Uint8Array, lo: number, hi: number): [number, number] {
+  const hist = new Uint32Array(65536);
+  const stride = Math.max(1, Math.floor(data.length / 2_000_000));
+  let n = 0;
+  for (let i = 0; i < data.length; i += stride, n++) hist[data[i]]++;
+  const pick = (q: number) => {
+    let acc = 0;
+    for (let v = 0; v < hist.length; v++) if ((acc += hist[v]) >= q * n) return v;
+    return 65535;
+  };
+  return [pick(lo), pick(hi)];
+}
+
+/** PNG of single-channel files merged in colour (additive), each scaled by its display range. */
+export async function mergePng(sources: { id: string; color: [number, number, number]; min: number; max: number }[]): Promise<Uint8Array | null> {
+  const chans = sources.map((s) => ({ ...s, px: intensityOf(s.id) }));
+  const first = chans[0]?.px;
+  if (!first || chans.some((c) => !c.px || c.px.w !== first.w || c.px.h !== first.h)) return null;
+  const { w, h } = first;
+  const acc = new Float32Array(w * h * 3);
+  for (const c of chans) {
+    const k = 1 / Math.max(1, c.max - c.min);
+    const d = c.px!.data;
+    const [r, g, b] = c.color;
+    for (let i = 0; i < d.length; i++) {
+      const v = Math.min(1, Math.max(0, (d[i] - c.min) * k));
+      if (!v) continue;
+      acc[i * 3] += v * r;
+      acc[i * 3 + 1] += v * g;
+      acc[i * 3 + 2] += v * b;
+    }
+  }
+  const img = new ImageData(w, h);
+  for (let i = 0; i < w * h; i++) {
+    img.data[i * 4] = Math.min(255, acc[i * 3]);
+    img.data[i * 4 + 1] = Math.min(255, acc[i * 3 + 1]);
+    img.data[i * 4 + 2] = Math.min(255, acc[i * 3 + 2]);
+    img.data[i * 4 + 3] = 255;
+  }
+  const c = new OffscreenCanvas(w, h);
+  c.getContext('2d')!.putImageData(img, 0, 0);
+  const blob = await c.convertToBlob({ type: 'image/png' });
+  return new Uint8Array(await blob.arrayBuffer());
+}

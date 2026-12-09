@@ -119,6 +119,9 @@ export function duplicateIssues(project: Project): Issue[] {
         const a = entries[i].it, b = entries[j].it;
         // A zoom inset is meant to repeat part of its parent.
         if (a.insetOf === b.id || b.insetOf === a.id) continue;
+        // A colour merge naturally resembles the channel files it is built from.
+        const mergedFrom = (m: ImageItem, c: ImageItem) => !!c.link && !!m.merge?.sources.some((s) => s.path === c.link!.path);
+        if (mergedFrom(a, b) || mergedFrom(b, a)) continue;
         if (a.assetId === b.assetId) {
           // Different slice, frame or channels of one file: legitimately different panels.
           if (planeKey(a) !== planeKey(b)) continue;

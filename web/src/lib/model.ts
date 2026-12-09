@@ -101,7 +101,8 @@ export interface ImageItem extends Base {
   assetId: string;
   /** Visible region in source units (pixels, or SVG user units). */
   crop: Rect;
-  label: { enabled: boolean; text: string };
+  /** `block`: letter the panel together with its group's annotations (top-left of the whole block). */
+  label: { enabled: boolean; text: string; block?: boolean };
   scaleBar: ScaleBar;
   /** Only for stack (TIFF) assets. */
   channels?: ChannelState;
@@ -117,6 +118,8 @@ export interface ImageItem extends Base {
   adjust?: AdjustOp[];
   /** Source file in the linked folder; the panel follows changes to it (see folder.svelte.ts). */
   link?: FileLink;
+  /** A colour merge built from single-channel files of the linked folder (rebuilt when they change). */
+  merge?: { sources: { path: string; link: FileLink; color: [number, number, number]; min: number; max: number }[] };
   /** SVG plots: draw their text in the figure font (see svgfont.ts). */
   plotFont?: boolean;
   /** Colour map applied to the panel's intensity (see colormaps.ts). */
@@ -132,7 +135,8 @@ export interface FileLink {
 
 export interface PlaceholderItem extends Base {
   type: 'placeholder';
-  label: { enabled: boolean; text: string };
+  /** `block`: letter the panel together with its group's annotations (top-left of the whole block). */
+  label: { enabled: boolean; text: string; block?: boolean };
 }
 
 export interface TextItem extends Base {
