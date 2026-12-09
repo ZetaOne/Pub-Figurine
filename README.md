@@ -91,6 +91,8 @@ How it behaves:
 
 ### Images and microscopy
 
+![Microscopy tools: Z projection, channel names, montage with depth stamps, headers, colour map and colour bar, significance brackets, plot fonts](docs/media/microscopy-tools.gif)
+
 - PNG, JPEG, WebP, GIF, BMP, TIFF and SVG. SVG plots **stay vector** in PDF.
 - Non-destructive crops.
 - An effective-DPI warning when an image is too small for its panel.
@@ -128,6 +130,8 @@ How it behaves:
 - **Panel sizes (JSON):** each panel's size in mm, inches and pixels, so plotting scripts can save each plot at its final size (also in the Folder tab).
 
 ### Checks and projects
+
+![Checks and write-up: layout strings, Ctrl+K command palette, colour-blind preview, drafted figure legend, snapshots, export extras](docs/media/checks-and-writeup.gif)
 
 - **Preflight:** minimum font size, image resolution, page height, items off the page, uncalibrated scale bars, red/green merges, lines under 0.25 pt, panels that are almost but not quite aligned, mixed fonts and JPEG plots.
 - **Vision check:** preview the figure as seen with protanopia, deuteranopia or tritanopia, in grayscale or blurred (toolbar eye menu; preview only, never exported).

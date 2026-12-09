@@ -282,8 +282,17 @@ export function addColorbar(from?: ImageItem) {
     const pg = editor.page;
     const free = (x: number) => x + w <= pg.widthMm && !pg.items.some((i) => !i.hidden && i.id !== from.id && i.x < x + w && i.x + i.w > x && i.y < y + h && i.y + i.h > y);
     const rowEnd = Math.max(...pg.items.filter((i) => !i.hidden && i.y < from.y + from.h && i.y + i.h > from.y).map((i) => i.x + i.w)) + 1.2;
-    const x = [from.x + from.w + 1.2, rowEnd].find(free) ?? from.x + from.w + 1.2;
-    editor.addItems([{ ...base, cmap: from.lut?.id ?? 'gray', reverse: !!from.lut?.reverse, min, max, label: 'Intensity (a.u.)', vertical: true, x, y, w, h }]);
+    const x = [from.x + from.w + 1.2, rowEnd].find(free);
+    const common = { ...base, cmap: from.lut?.id ?? 'gray', reverse: !!from.lut?.reverse, min, max, label: 'Intensity (a.u.)' };
+    if (x !== undefined) {
+      editor.addItems([{ ...common, vertical: true, x, y, w, h }]);
+      return;
+    }
+    // No room in the row: a horizontal bar under everything, aligned with the panel (page grows if needed).
+    const bottom = Math.max(...pg.items.filter((i) => !i.hidden).map((i) => i.y + i.h)) + 2;
+    const bw = Math.min(Math.max(from.w, 25), pg.widthMm - from.x - 1);
+    if (bottom + 9 > pg.heightMm) pg.heightMm = Math.ceil(bottom + 10);
+    editor.addItems([{ ...common, vertical: false, x: from.x, y: bottom, w: bw, h: 8 }]);
     return;
   }
   const pg = editor.page;
