@@ -75,6 +75,8 @@
       { id: 'redo', group: 'Edit', label: 'Redo', keys: 'Ctrl+Shift+Z', run: () => editor.redo(), when: () => editor.canRedo },
       { id: 'all', group: 'Edit', label: 'Select all', keys: 'Ctrl+A', run: () => editor.select(editor.page.items.filter((i) => !i.hidden).map((i) => i.id)) },
       { id: 'dup', group: 'Edit', label: 'Duplicate selection', keys: 'Ctrl+D', run: () => editor.duplicateSelected(), when: anySel },
+      { id: 'group', group: 'Edit', label: 'Group selection (move as one)', keys: 'Ctrl+G', run: () => editor.groupSelected(), when: () => editor.canGroup },
+      { id: 'ungroup', group: 'Edit', label: 'Ungroup', keys: 'Ctrl+Shift+G', run: () => editor.ungroupSelected(), when: () => editor.canUngroup },
       { id: 'del', group: 'Edit', label: 'Delete selection', keys: 'Del', run: () => editor.deleteSelected(), when: anySel },
       { id: 'front', group: 'Edit', label: 'Bring to front', run: () => editor.reorder('front'), when: anySel },
       { id: 'back', group: 'Edit', label: 'Send to back', run: () => editor.reorder('back'), when: anySel },
@@ -190,6 +192,7 @@
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? editor.redo() : editor.undo(); return; }
     if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); editor.redo(); return; }
     if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); editor.duplicateSelected(); return; }
+    if (mod && e.key.toLowerCase() === 'g') { e.preventDefault(); e.shiftKey ? editor.ungroupSelected() : editor.groupSelected(); return; }
     if (mod && e.key.toLowerCase() === 'a') { e.preventDefault(); editor.select(editor.page.items.filter((i) => !i.hidden).map((i) => i.id)); return; }
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); editor.deleteSelected(); return; }
     if (e.key === 'Escape') { editor.cropMode ? (editor.cropMode = false) : editor.select([]); return; }

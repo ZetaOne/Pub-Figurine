@@ -148,6 +148,40 @@ class Editor {
     this.selection = ids;
   }
 
+  /** The ids plus every other member of their groups (page order kept). */
+  withGroups(ids: string[]): string[] {
+    const want = new Set(ids);
+    const groups = new Set(this.page.items.filter((i) => want.has(i.id) && i.group).map((i) => i.group));
+    if (!groups.size) return ids;
+    const extra = this.page.items.filter((i) => i.group && groups.has(i.group) && !want.has(i.id) && !i.hidden).map((i) => i.id);
+    return [...ids, ...extra];
+  }
+
+  /** Does the selection hold at least one group / items that could be grouped? */
+  get canUngroup() {
+    return this.selected.some((i) => i.group);
+  }
+  get canGroup() {
+    const s = this.selected;
+    return s.length > 1 && !(s.every((i) => i.group) && new Set(s.map((i) => i.group)).size === 1);
+  }
+
+  /** Group the selection (nested groups are flattened into the new one). */
+  groupSelected() {
+    if (!this.canGroup) return;
+    const g = uid();
+    for (const it of this.selected) it.group = g;
+    this.commit();
+    this.flash(`Grouped ${this.selection.length} items — click once to pick the group, again to pick one item.`);
+  }
+
+  ungroupSelected() {
+    const gs = new Set(this.selected.map((i) => i.group).filter(Boolean));
+    if (!gs.size) return;
+    for (const it of this.page.items) if (it.group && gs.has(it.group)) it.group = undefined;
+    this.commit();
+  }
+
   // ---------- item creation ----------
 
   addItems(items: Item[]) {
@@ -167,7 +201,10 @@ class Editor {
   }
 
   duplicateSelected() {
-    const copies = this.selected.map((it) => ({ ...structuredClone($state.snapshot(it)), id: uid(), x: it.x + 3, y: it.y + 3 }) as Item);
+    // Copies of a group form a new group of their own.
+    const regroup = new Map<string, string>();
+    const gid = (g?: string) => g && (regroup.get(g) ?? (regroup.set(g, uid()), regroup.get(g)));
+    const copies = this.selected.map((it) => ({ ...structuredClone($state.snapshot(it)), id: uid(), x: it.x + 3, y: it.y + 3, group: gid(it.group) }) as Item);
     this.addItems(copies);
   }
 

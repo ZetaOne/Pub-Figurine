@@ -90,6 +90,8 @@ interface Base {
   rotation?: number;
   /** Hidden items are neither shown nor exported. */
   hidden?: boolean;
+  /** Items sharing a group id are selected, moved and aligned as one. */
+  group?: string;
 }
 
 export interface ImageItem extends Base {

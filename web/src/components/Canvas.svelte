@@ -17,6 +17,14 @@
   const page = $derived(editor.page);
   const scale = $derived(editor.zoom * PX_PER_MM); // px per mm
   const sel = $derived(new Set(editor.selection));
+  /** Outline of every group that has a selected member. */
+  const groupBoxes = $derived.by(() => {
+    const gs = new Set(editor.selected.map((i) => i.group).filter(Boolean));
+    return [...gs].flatMap((g) => {
+      const m = page.items.filter((i) => i.group === g && !i.hidden);
+      return m.length > 1 ? [{ id: g!, ...unionBox(m) }] : [];
+    });
+  });
   const handleMm = $derived(7 / scale);
 
   const body = $derived.by(() => {
@@ -52,7 +60,7 @@
 
   // ---------- interactions ----------
   type Drag =
-    | { kind: 'move'; start: { x: number; y: number }; orig: Map<string, { x: number; y: number }>; moved: boolean; clicked: string }
+    | { kind: 'move'; start: { x: number; y: number }; orig: Map<string, { x: number; y: number }>; moved: boolean; clicked: string; fresh: boolean }
     | { kind: 'resize'; id: string; handle: string; start: { x: number; y: number }; orig: Item; moved: boolean }
     | { kind: 'pan-crop'; id: string; start: { x: number; y: number }; orig: Rect; moved: boolean }
     | { kind: 'marquee'; start: { x: number; y: number }; additive: boolean; base: string[] }
@@ -81,16 +89,19 @@
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
     const p = toMm(e);
     if (e.shiftKey) {
-      editor.select(sel.has(it.id) ? editor.selection.filter((i) => i !== it.id) : [...editor.selection, it.id]);
+      // Shift-click adds or removes a whole group.
+      const ids = new Set(editor.withGroups([it.id]));
+      editor.select(sel.has(it.id) ? editor.selection.filter((i) => !ids.has(i)) : [...editor.selection, ...[...ids].filter((i) => !sel.has(i))]);
       return;
     }
-    if (!sel.has(it.id)) editor.select([it.id]);
+    const fresh = !sel.has(it.id);
+    if (fresh) editor.select(editor.withGroups([it.id]));
     if (editor.cropMode && it.type === 'image' && editor.selection.length === 1) {
       drag = { kind: 'pan-crop', id: it.id, start: p, orig: { ...it.crop }, moved: false };
       return;
     }
     const orig = new Map(editor.selected.filter((s) => !s.locked).map((s) => [s.id, { x: s.x, y: s.y }]));
-    drag = { kind: 'move', start: p, orig, moved: false, clicked: it.id };
+    drag = { kind: 'move', start: p, orig, moved: false, clicked: it.id, fresh };
   }
 
   function onHandleDown(e: PointerEvent, it: Item, handle: string) {
@@ -162,7 +173,7 @@
           return b.x < r.x + r.w && b.x + b.w > r.x && b.y < r.y + r.h && b.y + b.h > r.y;
         })
         .map((i) => i.id);
-      editor.select([...new Set([...drag.base, ...hit])]);
+      editor.select([...new Set([...drag.base, ...editor.withGroups(hit)])]);
     }
   }
 
@@ -187,8 +198,8 @@
     // A plain click (no drag, no Shift) on a placeholder opens the file picker for it.
     if (drag?.kind === 'move' && !drag.moved && editor.item(drag.clicked)?.type === 'placeholder' && editor.selection.length <= 1)
       pickFor(drag.clicked);
-    // A click (no drag) on a member of a multi-selection selects just that item.
-    if (drag?.kind === 'move' && !drag.moved && editor.selection.length > 1) editor.select([drag.clicked]);
+    // A click (no drag) on a member of an existing multi-selection (or group) selects just that item.
+    if (drag?.kind === 'move' && !drag.moved && !drag.fresh && editor.selection.length > 1) editor.select([drag.clicked]);
     if (drag && drag.kind !== 'marquee' && drag.moved) editor.commit();
     drag = null;
     guides = [];
@@ -448,6 +459,9 @@
             <rect class="drop" x={b.x} y={b.y} width={b.w} height={b.h} />
           {/if}
         {/each}
+        {#each groupBoxes as g (g.id)}
+          <rect class="group" x={g.x - 1} y={g.y - 1} width={g.w + 2} height={g.h + 2} stroke-width={1 / scale} stroke-dasharray="{4 / scale} {3 / scale}" />
+        {/each}
         {#each editor.selected as it (it.id)}
           {@const b = bbox(it)}
           {#if rot(it)}
@@ -616,6 +630,12 @@
   }
   .guide {
     stroke: #ec4899;
+    pointer-events: none;
+  }
+  .group {
+    fill: none;
+    stroke: var(--accent);
+    opacity: 0.7;
     pointer-events: none;
   }
   .marquee {

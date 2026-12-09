@@ -2,12 +2,16 @@
   import { getAsset, previewSource } from '../lib/assets';
   import { computeLabels } from '../lib/layout';
   import type { Item } from '../lib/model';
+  import { duplicateIssues } from '../lib/duplicates';
   import { preflight } from '../lib/preflight';
   import { plainText, renderPage } from '../lib/render';
   import { editor } from '../lib/store.svelte';
   import Icon from './Icon.svelte';
 
-  const issues = $derived(preflight(editor.project));
+  const issues = $derived.by(() => {
+    editor.assetVersion; // re-check once image data has loaded
+    return [...preflight(editor.project), ...duplicateIssues(editor.project)];
+  });
   const counts = $derived({
     error: issues.filter((i) => i.level === 'error').length,
     warn: issues.filter((i) => i.level === 'warn').length,
@@ -81,6 +85,7 @@
             <Icon name={ICON[it.type]} size={15} />
             <span>{layerName(it)}</span>
             {#if it.type === 'image' && it.link}<i class="linked" title="Follows {it.link.path} in the linked folder"><Icon name="link" size={13} /></i>{/if}
+            {#if it.group}<i class="grp" title="In a group (Ctrl+Shift+G to ungroup)">group</i>{/if}
             {#if it.locked}<Icon name="lock" size={13} />{/if}
           </button>
           <button class="eye" title={it.hidden ? 'Show (hidden items are not exported)' : 'Hide'} aria-label={it.hidden ? 'Show layer' : 'Hide layer'} onclick={() => { it.hidden = !it.hidden || undefined; if (it.hidden) editor.selection = editor.selection.filter((x) => x !== it.id); editor.commit(); }}>
@@ -110,6 +115,15 @@
 </div>
 
 <style>
+  .grp {
+    font: 700 9.5px/1 system-ui, sans-serif;
+    font-style: normal;
+    letter-spacing: 0.02em;
+    color: var(--accent);
+    border: 1px solid currentColor;
+    border-radius: 3px;
+    padding: 1px 3px;
+  }
   .linked {
     color: var(--accent);
     display: inline-flex;

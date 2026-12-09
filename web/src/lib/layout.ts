@@ -148,11 +148,39 @@ export function unionBox(rs: Rect[]): Rect {
 
 export type AlignOp = 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom';
 
-export function align(items: Item[], op: AlignOp) {
-  if (items.length < 2) return;
-  const u = unionBox(items);
+/** Items split into units that move together: each group is one unit, every other item its own. */
+export function units(items: Item[]): Item[][] {
+  const out: Item[][] = [];
+  const byGroup = new Map<string, Item[]>();
   for (const it of items) {
-    const b = bbox(it);
+    if (!it.group) out.push([it]);
+    else if (byGroup.has(it.group)) byGroup.get(it.group)!.push(it);
+    else {
+      const u = [it];
+      byGroup.set(it.group, u);
+      out.push(u);
+    }
+  }
+  return out;
+}
+
+const shift = (u: Item[], dx: number, dy: number) => {
+  for (const it of u) {
+    it.x += dx;
+    it.y += dy;
+  }
+};
+
+/** The unit's main item: its largest panel (or largest item). */
+const mainOf = (u: Item[]) =>
+  [...u].sort((a, b) => Number(b.type === 'image' || b.type === 'placeholder') - Number(a.type === 'image' || a.type === 'placeholder') || b.w * b.h - a.w * a.h)[0];
+
+export function align(items: Item[], op: AlignOp) {
+  const us = units(items);
+  if (us.length < 2) return;
+  const u = unionBox(items);
+  for (const un of us) {
+    const b = unionBox(un);
     let dx = 0, dy = 0;
     if (op === 'left') dx = u.x - b.x;
     if (op === 'right') dx = u.x + u.w - (b.x + b.w);
@@ -160,33 +188,35 @@ export function align(items: Item[], op: AlignOp) {
     if (op === 'top') dy = u.y - b.y;
     if (op === 'bottom') dy = u.y + u.h - (b.y + b.h);
     if (op === 'vcenter') dy = u.y + u.h / 2 - (b.y + b.h / 2);
-    it.x += dx;
-    it.y += dy;
+    shift(un, dx, dy);
   }
 }
 
 /** Equal gaps between items along an axis. */
 export function distribute(items: Item[], axis: 'x' | 'y') {
-  if (items.length < 3) return;
+  const us = units(items);
+  if (us.length < 3) return;
   const key = axis === 'x' ? 'x' : 'y';
   const size = axis === 'x' ? 'w' : 'h';
-  const s = [...items].sort((a, b) => bbox(a)[key] - bbox(b)[key]);
-  const first = bbox(s[0]);
-  const last = bbox(s[s.length - 1]);
-  const total = s.reduce((acc, it) => acc + bbox(it)[size], 0);
+  const s = us.map((u) => ({ u, b: unionBox(u) })).sort((a, b) => a.b[key] - b.b[key]);
+  const first = s[0].b;
+  const last = s[s.length - 1].b;
+  const total = s.reduce((acc, e) => acc + e.b[size], 0);
   const gap = (last[key] + last[size] - first[key] - total) / (s.length - 1);
   let pos = first[key];
-  for (const it of s) {
-    const b = bbox(it);
-    it[key] += pos - b[key];
+  for (const { u, b } of s) {
+    const d = pos - b[key];
+    shift(u, axis === 'x' ? d : 0, axis === 'y' ? d : 0);
     pos += b[size] + gap;
   }
 }
 
 export function matchSize(items: Item[], dim: 'w' | 'h' | 'both') {
-  if (items.length < 2) return;
-  const ref = items[0];
-  for (const it of items.slice(1)) {
+  // In a group only its main panel is resized; its annotations keep their size.
+  const mains = units(items).map(mainOf);
+  if (mains.length < 2) return;
+  const ref = mains[0];
+  for (const it of mains.slice(1)) {
     if (dim !== 'h') it.w = ref.w;
     if (dim !== 'w') it.h = ref.h;
   }

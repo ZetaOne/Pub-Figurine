@@ -521,6 +521,10 @@
     <section>
       <h3>{items.length} selected</h3>
       <div class="btns">
+        {#if editor.canGroup}<button onclick={() => editor.groupSelected()} title="Ctrl+G — select, move and align them as one">Group</button>{/if}
+        {#if editor.canUngroup}<button onclick={() => editor.ungroupSelected()} title="Ctrl+Shift+G">Ungroup</button>{/if}
+      </div>
+      <div class="btns">
         <button onclick={() => { align(items, 'left'); commit(); }} title="Align left">⇤ Left</button>
         <button onclick={() => { align(items, 'hcenter'); commit(); }} title="Align centres">↔ Centre</button>
         <button onclick={() => { align(items, 'right'); commit(); }} title="Align right">⇥ Right</button>
