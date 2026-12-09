@@ -8,7 +8,7 @@ import { editor } from './store.svelte';
 
 type Kind = 'image' | 'text' | 'shape';
 const kindOf = (it: Item): Kind | null =>
-  it.type === 'image' || it.type === 'placeholder' ? 'image' : it.type === 'text' ? 'text' : it.type === 'rect' || it.type === 'ellipse' || it.type === 'line' || it.type === 'arrow' ? 'shape' : null;
+  it.type === 'image' || it.type === 'placeholder' ? 'image' : it.type === 'text' ? 'text' : it.type === 'rect' || it.type === 'ellipse' || it.type === 'line' || it.type === 'arrow' || it.type === 'bracket' ? 'shape' : null;
 
 interface Clip {
   kind: Kind;

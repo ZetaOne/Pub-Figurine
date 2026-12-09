@@ -76,6 +76,9 @@ How it behaves:
 - **Format painter:** copy a panel's style (label, border, scale bar, adjustments, channels) or a text or shape style, and paste it onto others (Ctrl+Alt+C / Ctrl+Alt+V). Paste size, width or height, and swap two panels.
 - **Layers:** hide any item with the eye icon; hidden items are skipped in labels, export and checks.
 - **Lines and arrows:** filled, open, stealth, bar and dot heads at either end, with a size multiplier.
+- **Significance brackets:** `*`, `**`, `***`, `n.s.` or any p-value over a bar with end ticks; select two bars or panels first and the bracket spans them.
+- **Row and column headers:** select a grid of panels and type the column and row titles (e.g. `Control, KO, Rescue`).
+- **Command palette:** Ctrl+K finds any action by name.
 - **Colour swatches:** every colour field has colour-blind-safe palettes (Okabe–Ito, Paul Tol, ColorBrewer) and the colours already in your figure.
 - **Automatic panel labels:** a, A, (a), A., 1, i or I, inside or outside the panel, with per-panel overrides.
 - Superscripts and subscripts in text: `µm^2`, `Ca^{2+}`, `H_{2}O`.
@@ -95,6 +98,9 @@ How it behaves:
   - Per-channel LUTs, display range, gamma and histogram.
   - Z/T selection.
   - Split channels plus merge in one click.
+- **Colour maps:** viridis, magma, inferno, plasma, cividis, batlow, CMasher, Turbo, ImageJ Fire and diverging maps on any image or single channel, plus a **colour bar** element with round ticks and a title that matches the panel's map and display range.
+- **Stacks:** maximum or mean Z projection, a **montage** of Z slices or time points in one click, and channel names, time stamps and Z depths as labels (read from ImageJ and OME metadata).
+- **SVG plots:** see the printed size of a plot's text and switch its font to the figure font (matplotlib needs `svg.fonttype = 'none'`).
 - **Calibrated scale bars** read from the file metadata, or entered by hand. Units nm, µm, mm, Å or px, an **Auto** round length, horizontal or vertical, text above or below, and an optional background box.
 - Zoom insets with a linked region box.
 - **Image tools:** all non-destructive and run in WebAssembly.
@@ -117,6 +123,8 @@ How it behaves:
 - **SVG:** editable, or with text outlined.
 - 72–2400 dpi.
 - **Copy image** (Ctrl+Shift+C) puts a 300 dpi PNG of the page on the clipboard for slides and chat.
+- **Figure legend:** a draft with one line per panel, the scale bars, the statistics key and the image-processing methods (display ranges, gamma, filters), ready to edit and copy into the manuscript.
+- **Provenance (CSV/JSON):** every panel's file, SHA-256, crop, stack position, display range, colour map and adjustments, for reviewers and data-integrity checks.
 - **Panel sizes (JSON):** each panel's size in mm, inches and pixels, so plotting scripts can save each plot at its final size (also in the Folder tab).
 
 ### Checks and projects
@@ -125,6 +133,7 @@ How it behaves:
 - **Vision check:** preview the figure as seen with protanopia, deuteranopia or tritanopia, in grayscale or blurred (toolbar eye menu; preview only, never exported).
 - **Projects:** a `.pubfig` file is a ZIP of plain JSON plus your untouched originals, named by SHA-256.
 - Autosave (IndexedDB), with full undo and redo.
+- **Snapshots:** save named versions (“Submitted”, “Revision 1”) and restore any of them.
 
 ## Browser support
 

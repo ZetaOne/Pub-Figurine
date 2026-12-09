@@ -1,8 +1,12 @@
 <script lang="ts">
   import {
-    addInset, applyPreset, arrangeSelected, clearPanel, createGrid, fitPageHeight, fitText, fitToCrop, mergeCells, resetCrop, setFigureFont, setTextFont, splitChannels,
+    addBracket, addColorbar, addHeaders, columnCount, rowCount, addInset, applyPreset, arrangeSelected, clearPanel, createGrid, fitPageHeight, fitText, fitToCrop, mergeCells, resetCrop, setFigureFont, setTextFont, splitChannels,
   } from '../lib/actions';
-  import { getAsset } from '../lib/assets';
+  import { getAsset, svgInfo } from '../lib/assets';
+  import { printedSizes } from '../lib/svgfont';
+  import ColormapSelect from './ColormapSelect.svelte';
+  import StackTools from './StackTools.svelte';
+  import { COLORMAPS } from '../lib/colormaps';
   import FontPicker from './FontPicker.svelte';
   import ColorField from './ColorField.svelte';
   import { canPaste, clip, copyStyle, pasteHeight, pasteSize, pasteStyle, pasteWidth, swapItems } from '../lib/styleClip.svelte';
@@ -37,6 +41,10 @@
   let arrangeGutter = $state(3);
   let split = $state({ grayscale: true, names: true, gutterMm: 1.5 });
   let textArea = $state<HTMLTextAreaElement | null>(null);
+  let colNames = $state('');
+  let rowNames = $state('');
+  const STARS = ['*', '**', '***', '****', 'n.s.', 'p < 0.05'];
+  const split2 = (s: string) => s.split(/[,;\n]/).map((x) => x.trim());
 
   $effect(() => {
     const h = () => textArea?.focus();
@@ -104,6 +112,7 @@
         saveAsTemplate($state.snapshot(editor.project) as typeof editor.project, $state.snapshot(page) as typeof page, name);
         editor.flash(`Saved “${name}” — it is under My templates on the start page`);
       }}>Save layout as my template</button>
+      <button class="small" onclick={() => window.dispatchEvent(new CustomEvent('pubfig:legend'))} title="Write the figure legend: panel lines, scale bars and image-processing methods drafted for you">Figure legend…</button>
     </section>
 
     <section>
@@ -174,7 +183,7 @@
     </section>
   {:else if one}
     <section>
-      <h3>{one.type === 'image' ? (one.insetOf ? 'Zoom inset' : 'Image panel') : one.type === 'placeholder' ? 'Placeholder' : one.type[0].toUpperCase() + one.type.slice(1)}</h3>
+      <h3>{one.type === 'image' ? (one.insetOf ? 'Zoom inset' : 'Image panel') : one.type === 'placeholder' ? 'Placeholder' : one.type === 'colorbar' ? 'Colour bar' : one.type === 'bracket' ? 'Bracket' : one.type[0].toUpperCase() + one.type.slice(1)}</h3>
       <div class="grid2">
         <NumField label="X" unit="mm" bind:value={one.x} />
         <NumField label="Y" unit="mm" bind:value={one.y} />
@@ -249,6 +258,18 @@
               <ColorField bind:value={one.border.color} onchange={commit} />
               <NumField unit="pt" bind:value={one.border.widthPt} min={0.1} step={0.25} />
             </div>
+          {/if}
+          {#if info.meta.kind !== 'svg'}
+            <div class="field">Colour map
+              <ColormapSelect value={one.lut?.id} reverse={one.lut?.reverse} allowNone onpick={(id) => { one.lut = id ? { id, reverse: one.lut?.reverse } : undefined; commit(); }} />
+            </div>
+            {#if one.lut}
+              <div class="btns">
+                <label class="check"><input type="checkbox" checked={!!one.lut.reverse} onchange={(e) => { one.lut = { ...one.lut!, reverse: e.currentTarget.checked || undefined }; commit(); }} /> Reverse</label>
+                <button class="small" onclick={() => addColorbar(one)} title="A colour bar beside this panel with its colour map and display range">Add colour bar</button>
+              </div>
+              {#if (one.channels?.channels.filter((c) => c.enabled).length ?? 1) > 1}<p class="note">Colour maps suit one channel: show a single channel for a true intensity map.</p>{/if}
+            {/if}
           {/if}
           <div class="btns">
             {#if !one.insetOf}<button onclick={() => addInset(one)}>Add zoom inset</button>{/if}
@@ -336,6 +357,33 @@
           </section>
         {/if}
 
+        {#if info.meta.kind === 'svg'}
+          {@const t = svgInfo(one.assetId)}
+          {#if t}
+            {@const ps = printedSizes(t, one.crop.w, one.w)}
+            <section>
+              <h3>Plot text</h3>
+              {#if t.texts === 0}
+                <p class="note">This plot draws its text as outlines, so its font cannot be changed here. In matplotlib, set <code>plt.rcParams['svg.fonttype'] = 'none'</code> before saving.</p>
+              {:else}
+                <label class="check"><input type="checkbox" checked={!!one.plotFont} onchange={(e) => { one.plotFont = e.currentTarget.checked || undefined; commit(); }} /> Use the figure font ({st.fontFamily})</label>
+                <div class="meta">
+                  {t.texts} text item{t.texts === 1 ? '' : 's'}{#if t.families.length}{` · ${t.families.slice(0, 3).join(', ')}`}{/if}
+                  {#if ps}<div class:bad={ps.min < st.minFontPt}>Printed size: <b>{ps.min.toFixed(1)}{ps.max - ps.min > 0.05 ? `–${ps.max.toFixed(1)}` : ''} pt</b>{ps.min < st.minFontPt ? ` (minimum ${st.minFontPt} pt)` : ''}</div>{/if}
+                </div>
+                <button class="small" onclick={() => { for (const pg of editor.project.pages) for (const it of pg.items) if (it.type === 'image' && svgInfo(it.assetId)?.texts) it.plotFont = true; commit(); }}>Use the figure font in all plots</button>
+              {/if}
+            </section>
+          {/if}
+        {/if}
+
+        {#if info.meta.kind === 'stack' && one.channels && info.meta.stack && (info.meta.stack.slices > 1 || info.meta.stack.frames > 1 || one.channels.channels.length > 1)}
+          <section>
+            <h3>Stack &amp; labels</h3>
+            <StackTools item={one} />
+          </section>
+        {/if}
+
         {#if info.meta.kind !== 'svg'}
           <section>
             <h3>Adjust &amp; filters</h3>
@@ -388,7 +436,54 @@
       </section>
     {/if}
 
-    {#if one.type === 'rect' || one.type === 'ellipse' || one.type === 'line' || one.type === 'arrow'}
+    {#if one.type === 'bracket'}
+      {@const br = one}
+      <section>
+        <h3>Significance bracket</h3>
+        <label class="field">Text <input value={br.text ?? ''} placeholder="e.g. *** or p = 0.003" onchange={(e) => { br.text = e.currentTarget.value; commit(); }} /></label>
+        <div class="btns">
+          {#each STARS as s (s)}<button class="small" class:active={br.text === s} onclick={() => { br.text = s; commit(); }}>{s}</button>{/each}
+        </div>
+        <NumField label="Text size" unit="pt" value={br.fontPt ?? st.textSizePt} min={3} step={0.5} onset={(v) => (br.fontPt = v)} />
+        <p class="note">Drag the box to span the two groups; its height sets the length of the end ticks. With two bars or panels selected, Add bracket spans them.</p>
+      </section>
+    {/if}
+
+    {#if one.type === 'colorbar'}
+      {@const cb = one}
+      <section>
+        <h3>Colour bar</h3>
+        <ColormapSelect value={cb.cmap} reverse={cb.reverse} onpick={(id) => { if (id) cb.cmap = id; commit(); }} />
+        <label class="check"><input type="checkbox" checked={!!cb.reverse} onchange={(e) => { cb.reverse = e.currentTarget.checked || undefined; commit(); }} /> Reverse</label>
+        <label class="field">Title <input bind:value={cb.label} placeholder="e.g. ΔF/F_&#123;0&#125;" onchange={commit} /></label>
+        <div class="grid3">
+          <NumField label="Min" bind:value={cb.min} step={0.1} digits={4} />
+          <NumField label="Max" bind:value={cb.max} step={0.1} digits={4} />
+          <NumField label="Ticks" bind:value={cb.ticks} min={0} max={12} step={1} digits={0} title="About this many round tick values; 0 or 1 = only min and max" />
+        </div>
+        <div class="grid2">
+          <label class="field"
+            >Direction
+            <select value={cb.vertical ? 'v' : 'h'} onchange={(e) => { const v = e.currentTarget.value === 'v'; if (v !== cb.vertical) { cb.vertical = v; [cb.w, cb.h] = v ? [11, Math.max(cb.w, 12)] : [Math.max(cb.h, 12), 8]; } commit(); }}>
+              <option value="h">Horizontal</option><option value="v">Vertical</option>
+            </select>
+          </label>
+          <NumField label="Size" unit="pt" bind:value={cb.fontPt} min={3} step={0.5} />
+          <div class="field">Text &amp; ticks <ColorField bind:value={cb.color} onchange={commit} /></div>
+          <NumField label="Outline" unit="pt" bind:value={cb.outlinePt} min={0} step={0.25} />
+        </div>
+        {#if editor.page.items.some((i) => i.type === 'image' && i.lut?.id === cb.cmap)}
+          {@const src = editor.page.items.find((i) => i.type === 'image' && i.lut?.id === cb.cmap) as ImageItem}
+          {@const c = src.channels?.channels.find((c) => c.enabled)}
+          {#if c && (c.min !== cb.min || c.max !== cb.max)}
+            <button class="small" onclick={() => { cb.min = c.min; cb.max = c.max; commit(); }}>Use the panel's display range ({+c.min.toFixed(2)}–{+c.max.toFixed(2)})</button>
+          {/if}
+        {/if}
+        <p class="note">{COLORMAPS.find((c) => c.id === cb.cmap)?.kind === 'div' ? 'Diverging map: centre the range on the reference value (e.g. −1 to 1).' : 'Values are the display range of the image, not raw data, unless you type them.'}</p>
+      </section>
+    {/if}
+
+    {#if one.type === 'rect' || one.type === 'ellipse' || one.type === 'line' || one.type === 'arrow' || one.type === 'bracket'}
       <section>
         <h3>Stroke & fill</h3>
         <div class="grid2">
@@ -453,7 +548,18 @@
         {/if}
       </div>
       {#if !clip.value}<p class="note">Tip: select one panel → Copy style, then select others → Paste style / size.</p>{/if}
+      {#if items.length === 2}<button class="small" onclick={() => addBracket()} title="A significance bracket spanning the two selected items">Add significance bracket</button>{/if}
     </section>
+    {#if items.filter((i) => i.type === 'image' || i.type === 'placeholder').length >= 2}
+      {@const panels = items.filter((i) => i.type === 'image' || i.type === 'placeholder')}
+      <section>
+        <h3>Row &amp; column headers</h3>
+        <label class="field">Columns ({columnCount(panels)}) <input bind:value={colNames} placeholder="e.g. Control, KO, Rescue" /></label>
+        <label class="field">Rows ({rowCount(panels)}) <input bind:value={rowNames} placeholder="e.g. DAPI, GFP" /></label>
+        <button onclick={() => { addHeaders(panels, split2(colNames), split2(rowNames)); colNames = ''; rowNames = ''; }} disabled={!colNames.trim() && !rowNames.trim()}>Add headers</button>
+        <p class="note">Comma-separated, left to right and top to bottom. Column titles go above, row titles run vertically on the left.</p>
+      </section>
+    {/if}
     <section>
       <h3>Arrange</h3>
       <div class="grid2">
@@ -467,11 +573,11 @@
 </div>
 
 <style>
-  .mono {
+  .inspector :global(.mono) {
     font-family: 'Cousine', monospace;
     letter-spacing: 0.08em;
   }
-  .err {
+  .inspector :global(.err) {
     color: #b3261e;
     font-size: 12px;
     margin: 0 0 6px;
@@ -486,7 +592,7 @@
     width: 74px;
     flex: none;
   }
-  .grid2 > input:not([type='checkbox']) {
+  .inspector :global(.grid2 > input:not([type='checkbox'])) {
     min-width: 0;
     width: 100%;
     box-sizing: border-box;
@@ -495,7 +601,7 @@
     flex: 1;
     min-width: 0;
   }
-  .mini {
+  .inspector :global(.mini) {
     padding: 2px 7px;
     font-size: 11px;
   }
@@ -523,7 +629,7 @@
     color: var(--fg);
     margin: 0 0 10px;
   }
-  .field {
+  .inspector :global(.field) {
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -532,40 +638,40 @@
     color: var(--accent-hover);
     margin-bottom: 8px;
   }
-  .field :global(input:not([type='color'])),
-  .field select {
+  .inspector :global(.field input:not([type='color'])),
+  .inspector :global(.field select) {
     color: var(--fg);
     font-weight: 400;
   }
-  .check {
+  .inspector :global(.check) {
     display: inline-flex;
     gap: 6px;
     align-items: center;
     font-size: 12.5px;
     margin: 4px 10px 4px 0;
   }
-  .grid2,
-  .grid3 {
+  .inspector :global(.grid2),
+  .inspector :global(.grid3) {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 8px;
     align-items: end;
     margin-bottom: 8px;
   }
-  .grid3 {
+  .inspector :global(.grid3) {
     grid-template-columns: 1fr 1fr 1fr;
     gap: 6px;
   }
-  .grid3 :global(.unit) {
+  .inspector :global(.grid3 .unit) {
     display: none;
   }
-  .btns {
+  .inspector :global(.btns) {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
     margin: 8px 0;
   }
-  .note {
+  .inspector :global(.note) {
     font-size: 11.5px;
     color: var(--muted);
     margin: 8px 0 0;
@@ -602,7 +708,7 @@
     border-radius: 12px;
     padding: 10px;
   }
-  section > button {
+  .inspector :global(section > button) {
     margin-top: 8px;
     width: 100%;
   }

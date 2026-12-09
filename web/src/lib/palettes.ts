@@ -34,7 +34,8 @@ export function usedColors(project: Project, limit = 12): string[] {
       else if (it.type === 'image') {
         if (it.border.show) add(it.border.color);
         if (it.scaleBar.enabled) add(it.scaleBar.color);
-      } else if (it.type !== 'placeholder') {
+      } else if (it.type === 'colorbar') add(it.color);
+      else if (it.type !== 'placeholder') {
         add(it.stroke);
         add(it.fill);
       }

@@ -3,7 +3,7 @@
 //  * autosave = IndexedDB (project JSON + asset bytes)
 
 import { strFromU8, strToU8, unzipSync, zipSync, type Zippable } from 'fflate';
-import { assetBytes, clearAssets, registerAsset } from './assets';
+import { assetBytes, clearAssets, registerAsset, getAsset } from './assets';
 import { validateProject, type Project } from './model';
 
 const EXT: Record<string, string> = {
@@ -152,8 +152,8 @@ export async function autosave(project: Project, thumb?: string): Promise<void> 
     for (const old of idx.slice(MAX_RECENTS)) await tx(db, 'kv', 'readwrite', (s) => s.delete(`recent:${old.id}`));
     idx = idx.slice(0, MAX_RECENTS);
     await tx(db, 'kv', 'readwrite', (s) => s.put(idx, 'recents'));
-    // Drop asset bytes no recent figure uses any more.
-    const used = new Set(idx.flatMap((e) => e.assets));
+    // Drop asset bytes no recent figure (or snapshot) uses any more.
+    const used = new Set([...idx.flatMap((e) => e.assets), ...(await snapshotAssets(db))]);
     for (const id of have) if (!used.has(id)) await tx(db, 'assets', 'readwrite', (s) => s.delete(id));
   } finally {
     db.close();
@@ -195,8 +195,9 @@ export async function deleteRecent(id: string): Promise<void> {
   try {
     const idx = (await recentIndex(db)).filter((e) => e.id !== id);
     await tx(db, 'kv', 'readwrite', (s) => s.delete(`recent:${id}`));
+    await tx(db, 'kv', 'readwrite', (s) => s.delete(`snaps:${id}`));
     await tx(db, 'kv', 'readwrite', (s) => s.put(idx, 'recents'));
-    const used = new Set(idx.flatMap((e) => e.assets));
+    const used = new Set([...idx.flatMap((e) => e.assets), ...(await snapshotAssets(db))]);
     const have = (await tx(db, 'assets', 'readonly', (s) => s.getAllKeys())) as string[];
     for (const a of have) if (!used.has(a)) await tx(db, 'assets', 'readwrite', (s) => s.delete(a));
   } finally {
@@ -229,6 +230,84 @@ export async function clearAutosave(): Promise<void> {
   } finally {
     db.close();
   }
+}
+
+// ---------- named snapshots (versions of one figure, kept in this browser) ----------
+
+export interface Snapshot {
+  id: string;
+  name: string;
+  time: string;
+  thumb?: string;
+  pages: number;
+  assets: string[];
+  json: string;
+}
+
+async function snapshotAssets(db: IDBDatabase): Promise<string[]> {
+  const keys = ((await tx(db, 'kv', 'readonly', (s) => s.getAllKeys())) as string[]).filter((k) => typeof k === 'string' && k.startsWith('snaps:'));
+  const out: string[] = [];
+  for (const k of keys) {
+    const list = (await tx(db, 'kv', 'readonly', (s) => s.get(k))) as Snapshot[] | undefined;
+    for (const sn of list ?? []) out.push(...sn.assets);
+  }
+  return out;
+}
+
+export async function listSnapshots(projectId: string): Promise<Snapshot[]> {
+  const db = await openDb();
+  try {
+    return ((await tx(db, 'kv', 'readonly', (s) => s.get(`snaps:${projectId}`))) as Snapshot[] | undefined) ?? [];
+  } finally {
+    db.close();
+  }
+}
+
+/** Store a named copy of the project (its image bytes are kept alongside the recent figures'). */
+export async function saveSnapshot(project: Project, name: string, thumb?: string): Promise<Snapshot> {
+  const db = await openDb();
+  try {
+    const have = new Set((await tx(db, 'assets', 'readonly', (s) => s.getAllKeys())) as string[]);
+    for (const id of Object.keys(project.assets)) {
+      if (have.has(id)) continue;
+      const bytes = assetBytes(id);
+      if (bytes) await tx(db, 'assets', 'readwrite', (s) => s.put(bytes, id));
+    }
+    const sn: Snapshot = { id: crypto.randomUUID(), name, time: new Date().toISOString(), thumb, pages: project.pages.length, assets: Object.keys(project.assets), json: JSON.stringify(project) };
+    const key = `snaps:${project.id}`;
+    const list = ((await tx(db, 'kv', 'readonly', (s) => s.get(key))) as Snapshot[] | undefined) ?? [];
+    await tx(db, 'kv', 'readwrite', (s) => s.put([sn, ...list].slice(0, 50), key));
+    return sn;
+  } finally {
+    db.close();
+  }
+}
+
+export async function deleteSnapshot(projectId: string, id: string): Promise<void> {
+  const db = await openDb();
+  try {
+    const key = `snaps:${projectId}`;
+    const list = ((await tx(db, 'kv', 'readonly', (s) => s.get(key))) as Snapshot[] | undefined) ?? [];
+    await tx(db, 'kv', 'readwrite', (s) => s.put(list.filter((x) => x.id !== id), key));
+  } finally {
+    db.close();
+  }
+}
+
+/** The snapshot's project, with any images this session no longer holds loaded back from the browser. */
+export async function snapshotProject(sn: Snapshot): Promise<Project> {
+  const project = validateProject(JSON.parse(sn.json));
+  const db = await openDb();
+  try {
+    for (const meta of Object.values(project.assets)) {
+      if (getAsset(meta.id)) continue;
+      const bytes = (await tx(db, 'assets', 'readonly', (s) => s.get(meta.id))) as Uint8Array | undefined;
+      if (bytes) await registerAsset(bytes, meta.name, meta);
+    }
+  } finally {
+    db.close();
+  }
+  return project;
 }
 
 export function download(data: Uint8Array | string | Blob, filename: string, mime = 'application/octet-stream') {

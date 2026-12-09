@@ -24,7 +24,7 @@ export async function makeThumbnail(project: Project): Promise<string | undefine
   const sources = new Map<string, ImageSource | null>();
   for (const it of page.items) {
     if (it.type !== 'image') continue;
-    const src = previewSource(it);
+    const src = previewSource(it, project.style.fontFamily);
     if (!src) continue;
     try {
       const im = await loadImage(src.href);

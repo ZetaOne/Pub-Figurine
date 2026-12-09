@@ -1,6 +1,6 @@
 <script lang="ts">
   import { BUNDLED, colour, type Intent } from '../lib/colour.svelte';
-  import { defaultExportOptions, pixelSize, runExportJob, softProof, type ExportOptions, copyPageImage, downloadLayout } from '../lib/exporter';
+  import { defaultExportOptions, pixelSize, runExportJob, softProof, type ExportOptions, copyPageImage, downloadLayout, downloadProvenance } from '../lib/exporter';
   import { preflight } from '../lib/preflight';
   import { editor } from '../lib/store.svelte';
 
@@ -204,6 +204,7 @@
       {#if progress}<span class="progress">{progress}</span>{/if}
       <button class="side" onclick={copyImage} disabled={!!progress} title="Copy the current page as a 300 dpi PNG (Ctrl+Shift+C)">Copy image</button>
       <button class="side" onclick={() => downloadLayout(editor.project, editor.pageIndex)} disabled={!!progress} title="Panel sizes in mm and inches, so plotting scripts can save each plot at its final size">Panel sizes (JSON)</button>
+      <button class="side" onclick={() => downloadProvenance($state.snapshot(editor.project) as typeof editor.project, 'csv')} disabled={!!progress} title="Every image's file, SHA-256, crop, display range and adjustments — for reviewers and data-integrity checks">Provenance (CSV)</button>
       <span class="grow"></span>
       <button onclick={onclose} disabled={!!progress}>Cancel</button>
       <button class="primary" onclick={go} disabled={!!progress}>Export</button>

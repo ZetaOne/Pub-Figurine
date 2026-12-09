@@ -21,7 +21,7 @@
 
   const body = $derived.by(() => {
     editor.assetVersion;
-    return renderPage(page, editor.project, { mode: 'preview', source: previewSource });
+    return renderPage(page, editor.project, { mode: 'preview', source: (it) => previewSource(it, editor.project.style.fontFamily) });
   });
 
   $effect(() => {

@@ -17,7 +17,7 @@
 
   function thumb(i: number): string {
     editor.assetVersion;
-    return renderPage(editor.project.pages[i], editor.project, { mode: 'preview', source: previewSource });
+    return renderPage(editor.project.pages[i], editor.project, { mode: 'preview', source: (it) => previewSource(it, editor.project.style.fontFamily) });
   }
 
   function goto(i: (typeof issues)[number]) {
@@ -33,6 +33,8 @@
     ellipse: 'ellipse',
     line: 'line',
     arrow: 'arrow',
+    bracket: 'bracket',
+    colorbar: 'colorbar',
   };
 
   function layerName(it: Item): string {
@@ -41,6 +43,8 @@
     if (it.type === 'image') return pre + (getAsset(it.assetId)?.meta.name ?? editor.project.assets[it.assetId]?.name ?? 'Image');
     if (it.type === 'placeholder') return pre + 'Empty panel';
     if (it.type === 'text') return plainText(it.text).split('\n')[0].slice(0, 40) || 'Text';
+    if (it.type === 'colorbar') return `Colour bar · ${it.label || it.cmap}`;
+    if (it.type === 'bracket') return `Bracket ${it.text ?? ''}`.trim();
     return { rect: 'Box', ellipse: 'Ellipse', line: 'Line', arrow: 'Arrow' }[it.type];
   }
 

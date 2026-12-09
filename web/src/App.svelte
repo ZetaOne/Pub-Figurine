@@ -10,8 +10,12 @@
   import Sidebar from './components/Sidebar.svelte';
   import FolderPanel from './components/FolderPanel.svelte';
   import { folder } from './lib/folder.svelte';
-  import { addShape, newText } from './lib/actions';
-  import { copyPageImage } from './lib/exporter';
+  import { addBracket, addColorbar, addShape, newText } from './lib/actions';
+  import CommandPalette, { type Command } from './components/CommandPalette.svelte';
+  import LegendDialog from './components/LegendDialog.svelte';
+  import SnapshotsDialog from './components/SnapshotsDialog.svelte';
+  import { svgInfo } from './lib/assets';
+  import { copyPageImage, downloadLayout, downloadProvenance } from './lib/exporter';
   import { copyStyle, pasteStyle } from './lib/styleClip.svelte';
   import { loadEngine, loadWebFonts, version, warmUpExporter } from './lib/engine';
   import { presetById } from './lib/presets';
@@ -25,6 +29,70 @@
   let showAbout = $state(false);
   let showShapes = $state(false);
   let showFolder = $state(false);
+  let showLegend = $state(false);
+  let showSnaps = $state(false);
+  let showPalette = $state(false);
+  $effect(() => {
+    const open = () => (showLegend = true);
+    window.addEventListener('pubfig:legend', open);
+    return () => window.removeEventListener('pubfig:legend', open);
+  });
+
+  function copyImage() {
+    copyPageImage($state.snapshot(editor.project) as typeof editor.project, editor.pageIndex).then(
+      () => editor.flash('Figure copied as an image'),
+      (err) => editor.flash((err as Error).message, 6000),
+    );
+  }
+
+  const anySel = () => editor.selection.length > 0;
+  const oneImage = () => editor.selected.length === 1 && editor.selected[0].type === 'image';
+  const commands = $derived.by((): Command[] => {
+    const c: Command[] = [
+      { id: 'export', group: 'File', label: 'Export…', keys: 'Ctrl+E', run: () => (showExport = true) },
+      { id: 'save', group: 'File', label: 'Save project (.pubfig)', keys: 'Ctrl+S', run: () => saveProject() },
+      { id: 'open', group: 'File', label: 'Open project…', keys: 'Ctrl+O', run: () => projectInput.click() },
+      { id: 'home', group: 'File', label: 'Start page: new figure, templates, recent', run: home },
+      { id: 'copyimg', group: 'File', label: 'Copy page as image', keys: 'Ctrl+Shift+C', run: copyImage },
+      { id: 'sizes', group: 'File', label: 'Download panel sizes (JSON)', run: () => downloadLayout(editor.project, editor.pageIndex) },
+      { id: 'provcsv', group: 'File', label: 'Download provenance (CSV)', run: () => downloadProvenance($state.snapshot(editor.project) as typeof editor.project, 'csv') },
+      { id: 'provjson', group: 'File', label: 'Download provenance (JSON)', run: () => downloadProvenance($state.snapshot(editor.project) as typeof editor.project, 'json') },
+      { id: 'legend', group: 'Figure', label: 'Figure legend…', run: () => (showLegend = true) },
+      { id: 'snaps', group: 'Figure', label: 'Snapshots (named versions)…', run: () => (showSnaps = true) },
+      { id: 'images', group: 'Insert', label: 'Add images…', run: () => fileInput.click() },
+      { id: 'text', group: 'Insert', label: 'Text', run: addText },
+      { id: 'arrow', group: 'Insert', label: 'Arrow', run: () => addShape('arrow') },
+      { id: 'line', group: 'Insert', label: 'Line', run: () => addShape('line') },
+      { id: 'rect', group: 'Insert', label: 'Box', run: () => addShape('rect') },
+      { id: 'ellipse', group: 'Insert', label: 'Ellipse', run: () => addShape('ellipse') },
+      { id: 'bracket', group: 'Insert', label: 'Significance bracket (*, **, ***)', run: () => addBracket() },
+      { id: 'colorbar', group: 'Insert', label: 'Colour bar', run: () => addColorbar(oneImage() ? (editor.selected[0] as never) : undefined) },
+      { id: 'page', group: 'Insert', label: 'New page', run: () => editor.addPage() },
+      { id: 'dup-page', group: 'Insert', label: 'Duplicate this page', run: () => editor.addPage(editor.page) },
+      { id: 'folder', group: 'Panels', label: showFolder ? 'Hide linked folder' : 'Linked folder', run: () => (showFolder = !showFolder) },
+      { id: 'python', group: 'Panels', label: 'Python scripting', run: () => (showPython = true) },
+      { id: 'undo', group: 'Edit', label: 'Undo', keys: 'Ctrl+Z', run: () => editor.undo(), when: () => editor.canUndo },
+      { id: 'redo', group: 'Edit', label: 'Redo', keys: 'Ctrl+Shift+Z', run: () => editor.redo(), when: () => editor.canRedo },
+      { id: 'all', group: 'Edit', label: 'Select all', keys: 'Ctrl+A', run: () => editor.select(editor.page.items.filter((i) => !i.hidden).map((i) => i.id)) },
+      { id: 'dup', group: 'Edit', label: 'Duplicate selection', keys: 'Ctrl+D', run: () => editor.duplicateSelected(), when: anySel },
+      { id: 'del', group: 'Edit', label: 'Delete selection', keys: 'Del', run: () => editor.deleteSelected(), when: anySel },
+      { id: 'front', group: 'Edit', label: 'Bring to front', run: () => editor.reorder('front'), when: anySel },
+      { id: 'back', group: 'Edit', label: 'Send to back', run: () => editor.reorder('back'), when: anySel },
+      { id: 'copystyle', group: 'Edit', label: 'Copy style', keys: 'Ctrl+Alt+C', run: () => copyStyle(editor.selected[0]), when: () => editor.selected.length === 1 },
+      { id: 'pastestyle', group: 'Edit', label: 'Paste style', keys: 'Ctrl+Alt+V', run: () => pasteStyle(editor.selected), when: anySel },
+      { id: 'fit', group: 'View', label: 'Zoom to fit', keys: 'Ctrl+0', run: () => canvas?.zoomToFit() },
+      ...VIEW_MODES.map(([k, l]) => ({ id: `view-${k}`, group: 'View', label: k === 'normal' ? 'Normal view' : `Vision check: ${l}`, run: () => (editor.view = k) })),
+      { id: 'plotfont', group: 'Figure', label: 'Use the figure font in all SVG plots', run: () => {
+        let n = 0;
+        for (const pg of editor.project.pages) for (const it of pg.items) if (it.type === 'image' && svgInfo(it.assetId)?.texts) { it.plotFont = true; n++; }
+        editor.commit();
+        editor.flash(n ? `${n} plot${n === 1 ? '' : 's'} now use ${editor.project.style.fontFamily}` : 'No SVG plots with editable text on this figure');
+      } },
+      { id: 'help', group: 'Help', label: 'About and help', run: () => (showAbout = true) },
+    ];
+    editor.project.pages.forEach((p, i) => c.push({ id: `goto-${p.id}`, group: 'Go to', label: `Page: ${p.name}`, run: () => { editor.pageIndex = i; editor.select([]); } }));
+    return c;
+  });
   // Reconnect the figure's linked folder whenever another figure is opened.
   $effect(() => {
     editor.project.id;
@@ -106,16 +174,15 @@
       if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); projectInput.click(); }
       return;
     }
+    if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); showPalette = !showPalette; return; }
+    if (showPalette || showLegend || showSnaps) return;
     if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveProject(); return; }
     if (mod && e.key.toLowerCase() === 'e') { e.preventDefault(); showExport = true; return; }
     if (mod && e.altKey && e.code === 'KeyC' && editor.selected.length === 1) { e.preventDefault(); copyStyle(editor.selected[0]); return; }
     if (mod && e.altKey && e.code === 'KeyV' && editor.selected.length) { e.preventDefault(); pasteStyle(editor.selected); return; }
     if (mod && e.shiftKey && e.key.toLowerCase() === 'c') {
       e.preventDefault();
-      copyPageImage($state.snapshot(editor.project) as typeof editor.project, editor.pageIndex).then(
-        () => editor.flash('Figure copied as an image'),
-        (err) => editor.flash((err as Error).message, 6000),
-      );
+      copyImage();
       return;
     }
     if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); projectInput.click(); return; }
@@ -176,6 +243,9 @@
       <span class="save {editor.saveState}" title="Your work is autosaved in this browser">
         {#if editor.saveState === 'saved'}<Icon name="check" size={14} /> Saved{:else if editor.saveState === 'saving'}Saving…{:else}•{/if}
       </span>
+      <button class="hbtn icon" onclick={() => (showPalette = true)} title="Command palette: every action by name (Ctrl+K)" aria-label="Command palette"><Icon name="command" size={17} /></button>
+      <button class="hbtn icon" onclick={() => (showLegend = true)} title="Figure legend" aria-label="Figure legend"><Icon name="legend" size={17} /></button>
+      <button class="hbtn icon" onclick={() => (showSnaps = true)} title="Snapshots: named versions of this figure" aria-label="Snapshots"><Icon name="history" size={17} /></button>
       <button class="hbtn icon" onclick={() => editor.undo()} disabled={!editor.canUndo} title="Undo (Ctrl+Z)" aria-label="Undo"><Icon name="undo" size={17} /></button>
       <button class="hbtn icon" onclick={() => editor.redo()} disabled={!editor.canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><Icon name="redo" size={17} /></button>
       <button class="hbtn" class:on={showPython} onclick={() => (showPython = !showPython)} title="Python scripting (numpy, scikit-image, matplotlib…)"><Icon name="python" size={17} /> Python</button>
@@ -195,6 +265,8 @@
             {#each [['arrow', 'Arrow'], ['line', 'Line'], ['rect', 'Box'], ['ellipse', 'Ellipse']] as [k, l] (k)}
               <button onclick={() => { addShape(k as 'arrow'); showShapes = false; }}><Icon name={k} size={18} /> {l}</button>
             {/each}
+            <button onclick={() => { addBracket(); showShapes = false; }}><Icon name="bracket" size={18} /> Significance bracket</button>
+            <button onclick={() => { addColorbar(oneImage() ? (editor.selected[0] as never) : undefined); showShapes = false; }}><Icon name="colorbar" size={18} /> Colour bar</button>
           </div>
         {/if}
       </div>
@@ -267,6 +339,9 @@
 {#if ready && showStart}<StartPage onopen={enterEditor} onopenfile={() => projectInput.click()} hasCurrent={started} />{/if}
 {#if showExport}<ExportDialog onclose={() => (showExport = false)} />{/if}
 {#if showPython}<ScriptPanel onclose={() => (showPython = false)} />{/if}
+{#if showLegend}<LegendDialog onclose={() => (showLegend = false)} />{/if}
+{#if showSnaps}<SnapshotsDialog onclose={() => (showSnaps = false)} />{/if}
+{#if showPalette}<CommandPalette {commands} onclose={() => (showPalette = false)} />{/if}
 
 {#if showAbout}
   <div class="backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && (showAbout = false)}>

@@ -4,8 +4,10 @@
 // PDF / PNG / TIFF.
 
 import type { ImageSource } from './assets';
+import type { Rect } from './model';
 import { bbox, computeLabels } from './layout';
-import { CAP_HEIGHT, PT_TO_MM, UNIT_UM, type ArrowHead, type ImageItem, type Item, type Page, type Project, type ScaleUnit, type ShapeItem, type TextItem } from './model';
+import { colorAt, niceTicks } from './colormaps';
+import { CAP_HEIGHT, PT_TO_MM, UNIT_UM, type ArrowHead, type ColorbarItem, type ImageItem, type Item, type Page, type Project, type ScaleUnit, type ShapeItem, type TextItem } from './model';
 
 export interface RenderOptions {
   mode: 'preview' | 'export';
@@ -249,7 +251,82 @@ function renderText(it: TextItem, project: Project): string {
   return `<text ${attrs}>${tsp}</text>`;
 }
 
-function renderShape(it: ShapeItem): string {
+/** Significance bracket: text centred above a bar with down-ticks at both ends. */
+function renderBracket(it: ShapeItem, project: Project, sw: number, stroke: string): string {
+  const fsPt = it.fontPt ?? project.style.textSizePt;
+  const fs = fsPt * PT_TO_MM;
+  const cap = fs * CAP_HEIGHT;
+  const text = (it.text ?? '').trim();
+  const top = it.y + (text ? cap + 0.7 : 0);
+  const bot = Math.max(top, it.y + it.h);
+  const x1 = it.x, x2 = it.x + it.w;
+  let out = `<polyline points="${n(x1)},${n(bot)} ${n(x1)},${n(top)} ${n(x2)},${n(top)} ${n(x2)},${n(bot)}" fill="none" stroke-linejoin="miter" ${stroke}/>`;
+  if (text)
+    out += `<text x="${n((x1 + x2) / 2)}" y="${n(it.y + cap)}" text-anchor="middle" fill="${esc(it.stroke)}" ${fontAttrs(project.style.fontFamily, fsPt, false, false)}>${richSpans(text, fs)}</text>`;
+  return out;
+}
+
+/** Tick label: as many decimals as the tick step needs, typographic minus. */
+export function formatTick(v: number, step: number): string {
+  const d = Math.max(0, Math.min(6, -Math.floor(Math.log10(Math.abs(step) || 1) + 1e-9)));
+  const s = Math.abs(v) < 1e-12 ? '0' : Math.abs(v) >= 1e5 || (Math.abs(v) < 1e-3 && v !== 0) ? v.toExponential(1) : v.toFixed(d);
+  return s.replace('-', '−');
+}
+
+export function colorbarTicks(it: ColorbarItem): { v: number; t: number; label: string }[] {
+  const lo = Math.min(it.min, it.max), hi = Math.max(it.min, it.max);
+  const span = it.max - it.min || 1;
+  const vals = it.ticks > 1 ? niceTicks(lo, hi, it.ticks) : [it.min, it.max];
+  const step = vals.length > 1 ? Math.abs(vals[1] - vals[0]) : Math.abs(span);
+  return vals.map((v) => ({ v, t: (v - it.min) / span, label: formatTick(v, step) }));
+}
+
+function renderColorbar(it: ColorbarItem, project: Project): string {
+  const fs = it.fontPt * PT_TO_MM;
+  const cap = fs * CAP_HEIGHT;
+  const tick = 0.8, gap = 0.5;
+  const ticks = colorbarTicks(it).filter((k) => k.t >= -1e-9 && k.t <= 1 + 1e-9);
+  const font = fontAttrs(project.style.fontFamily, it.fontPt, false, false);
+  const sw = Math.max(0.1, it.outlinePt) * PT_TO_MM;
+  const gid = `cb-${it.id}`;
+  const stops = Array.from({ length: 17 }, (_, i) => `<stop offset="${n(i / 16)}" stop-color="${colorAt(it.cmap, i / 16, it.reverse)}"/>`).join('');
+  let bar: Rect;
+  let out = '';
+  if (!it.vertical) {
+    const titleH = it.label ? cap + gap * 1.6 : 0;
+    const by = it.y + titleH;
+    const bh = Math.max(0.5, it.h - titleH - (ticks.length ? tick + gap + cap : 0));
+    bar = { x: it.x, y: by, w: it.w, h: bh };
+    out += `<defs><linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="0">${stops}</linearGradient></defs>`;
+    if (it.label) out += `<text x="${n(it.x + it.w / 2)}" y="${n(it.y + cap)}" text-anchor="middle" fill="${esc(it.color)}" ${font}>${richSpans(it.label, fs)}</text>`;
+    for (const k of ticks) {
+      const x = it.x + k.t * it.w;
+      out += `<line x1="${n(x)}" y1="${n(by + bh)}" x2="${n(x)}" y2="${n(by + bh + tick)}" stroke="${esc(it.color)}" stroke-width="${n(sw)}"/>`;
+      const anchor = k.t < 0.02 ? 'start' : k.t > 0.98 ? 'end' : 'middle';
+      out += `<text x="${n(x)}" y="${n(by + bh + tick + gap + cap)}" text-anchor="${anchor}" fill="${esc(it.color)}" ${font}>${esc(k.label)}</text>`;
+    }
+  } else {
+    const labelW = Math.max(0, ...ticks.map((k) => measureText({ text: k.label, sizePt: it.fontPt, bold: false, italic: false }, project.style.fontFamily).w));
+    const titleW = it.label ? cap + gap * 1.6 : 0;
+    const bw = Math.max(0.8, it.w - titleW - (ticks.length ? tick + gap + labelW : 0));
+    bar = { x: it.x, y: it.y, w: bw, h: it.h };
+    out += `<defs><linearGradient id="${gid}" x1="0" y1="1" x2="0" y2="0">${stops}</linearGradient></defs>`;
+    for (const k of ticks) {
+      const y = it.y + it.h - k.t * it.h;
+      out += `<line x1="${n(it.x + bw)}" y1="${n(y)}" x2="${n(it.x + bw + tick)}" y2="${n(y)}" stroke="${esc(it.color)}" stroke-width="${n(sw)}"/>`;
+      const base = k.t < 0.02 ? y : k.t > 0.98 ? y + cap : y + cap / 2;
+      out += `<text x="${n(it.x + bw + tick + gap)}" y="${n(base)}" fill="${esc(it.color)}" ${font}>${esc(k.label)}</text>`;
+    }
+    if (it.label) {
+      const cx = it.x + it.w, cy = it.y + it.h / 2;
+      out += `<text transform="translate(${n(cx)} ${n(cy)}) rotate(-90)" text-anchor="middle" fill="${esc(it.color)}" ${font}>${richSpans(it.label, fs)}</text>`;
+    }
+  }
+  out += `<rect x="${n(bar.x)}" y="${n(bar.y)}" width="${n(bar.w)}" height="${n(bar.h)}" fill="url(#${gid})"${it.outlinePt > 0 ? ` stroke="${esc(it.color)}" stroke-width="${n(it.outlinePt * PT_TO_MM)}"` : ''}/>`;
+  return out;
+}
+
+function renderShape(it: ShapeItem, project: Project): string {
   const sw = it.strokePt * PT_TO_MM;
   const dash = it.dashed ? ` stroke-dasharray="${n(sw * 4)} ${n(sw * 3)}"` : '';
   const stroke = `stroke="${esc(it.stroke)}" stroke-width="${n(sw)}"${dash}`;
@@ -261,6 +338,8 @@ function renderShape(it: ShapeItem): string {
     case 'line':
     case 'arrow':
       return renderLine(it, sw, stroke);
+    case 'bracket':
+      return renderBracket(it, project, sw, stroke);
   }
 }
 
@@ -323,8 +402,10 @@ function renderItemBody(it: Item, project: Project, page: Page, opts: RenderOpti
         ? `<rect x="${n(it.x)}" y="${n(it.y)}" width="${n(it.w)}" height="${n(it.h)}" fill="#f3f4f6" stroke="#9ca3af" stroke-width="0.25" stroke-dasharray="1 1"/>` +
             `<text x="${n(it.x + it.w / 2)}" y="${n(it.y + it.h / 2 + 1)}" text-anchor="middle" font-family="Arimo" font-size="3" fill="#9ca3af">Click or drop image</text>`
         : '';
+    case 'colorbar':
+      return renderColorbar(it, project);
     default:
-      return renderShape(it);
+      return renderShape(it, project);
   }
 }
 

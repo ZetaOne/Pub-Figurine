@@ -239,3 +239,185 @@ export async function setTextFont(it: TextItem, family: string | undefined) {
   if (family) noteRecent(family);
   editor.commit();
 }
+
+// ---------- Tier 2: brackets, colour bars, montages, metadata labels ----------
+
+/** Significance bracket; with two items selected it spans their centres, just above both. */
+export function addBracket(text = '***') {
+  const st = editor.project.style;
+  const fs = Math.max(st.minFontPt, st.textSizePt);
+  const sel = editor.selected;
+  let x: number, y: number, w: number;
+  if (sel.length === 2) {
+    const [a, b] = [...sel].sort((p, q) => p.x + p.w / 2 - (q.x + q.w / 2));
+    x = a.x + a.w / 2;
+    w = Math.max(1, b.x + b.w / 2 - x);
+    y = Math.min(a.y, b.y) - 4;
+  } else {
+    const pg = editor.page;
+    x = pg.widthMm / 2 - 10;
+    y = pg.heightMm / 2 - 3;
+    w = 20;
+  }
+  editor.addItems([{ id: uid(), type: 'bracket', x, y, w, h: 3.2, stroke: '#000000', strokePt: 0.6, fill: 'none', dashed: false, text, fontPt: fs }]);
+}
+
+/** Display range of a panel's single (or first enabled) channel, else 0–255. */
+function displayRange(it: ImageItem): [number, number] {
+  const c = it.channels?.channels.find((c) => c.enabled);
+  return c ? [c.min, c.max] : [0, 255];
+}
+
+/** Colour bar for a panel's colour map (beside it), or a free-standing one. */
+export function addColorbar(from?: ImageItem) {
+  const st = editor.project.style;
+  const fs = Math.max(st.minFontPt, st.textSizePt - 1);
+  const base = { id: uid(), type: 'colorbar' as const, reverse: false, ticks: 3, fontPt: fs, color: '#000000', outlinePt: 0 };
+  if (from) {
+    const [min, max] = displayRange(from);
+    const h = Math.max(8, from.h * 0.8);
+    const w = 11;
+    const y = from.y + (from.h - h) / 2;
+    // Beside the panel if that is free, else after the last item in its row, else beside anyway.
+    const pg = editor.page;
+    const free = (x: number) => x + w <= pg.widthMm && !pg.items.some((i) => !i.hidden && i.id !== from.id && i.x < x + w && i.x + i.w > x && i.y < y + h && i.y + i.h > y);
+    const rowEnd = Math.max(...pg.items.filter((i) => !i.hidden && i.y < from.y + from.h && i.y + i.h > from.y).map((i) => i.x + i.w)) + 1.2;
+    const x = [from.x + from.w + 1.2, rowEnd].find(free) ?? from.x + from.w + 1.2;
+    editor.addItems([{ ...base, cmap: from.lut?.id ?? 'gray', reverse: !!from.lut?.reverse, min, max, label: 'Intensity (a.u.)', vertical: true, x, y, w, h }]);
+    return;
+  }
+  const pg = editor.page;
+  editor.addItems([{ ...base, cmap: 'viridis', min: 0, max: 1, label: 'Value', vertical: false, x: pg.widthMm / 2 - 15, y: pg.heightMm / 2 - 4, w: 30, h: 8 }]);
+}
+
+/** "z = 1.5 µm" / "t = 12 s" for a stack position (index when the file has no step). */
+export function stampText(meta: { stack?: { zStepUm?: number; frameS?: number } } | undefined, axis: 'z' | 't', i: number): string {
+  const s = meta?.stack;
+  if (axis === 'z') return s?.zStepUm ? `z = ${+(i * s.zStepUm).toFixed(2)} µm` : `z ${i + 1}`;
+  if (!s?.frameS) return `t ${i + 1}`;
+  const sec = i * s.frameS;
+  return sec >= 120 ? `${+(sec / 60).toFixed(1)} min` : `${+sec.toFixed(sec < 10 ? 2 : 1)} s`;
+}
+
+/** Text placed inside a panel's top-left (or top-right) corner. */
+function cornerText(it: ImageItem, text: string, color: string, right = false, row = 0): TextItem {
+  const st = editor.project.style;
+  const t = newText(text, { x: 0, y: 0 }, Math.max(st.minFontPt, st.textSizePt));
+  t.color = color;
+  const pad = 1;
+  const top = st.labelPosition === 'inside' && !right ? st.labelSizePt * PT_TO_MM + 1.6 : 0;
+  t.y = it.y + pad + top + row * t.h;
+  if (right) { t.align = 'end'; t.x = it.x + it.w - pad - t.w; } else t.x = it.x + pad;
+  return t;
+}
+
+const hex = (c: [number, number, number]) => `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+
+/** Channel names in their own colours, stacked in the panel's top-left corner. */
+export function addChannelLabels(it: ImageItem) {
+  const meta = getAsset(it.assetId)?.meta;
+  const chans = it.channels?.channels.filter((c) => c.enabled) ?? [];
+  if (!chans.length) return;
+  const names = chans.map((c) => c.name || meta?.stack?.channelNames[c.index] || `Ch ${c.index + 1}`);
+  editor.addItems(chans.map((c, i) => cornerText(it, names[i], hex(c.color), false, i)));
+}
+
+/** Time or depth of the panel's current stack position, top-right. */
+export function addStamp(it: ImageItem, axis: 'z' | 't') {
+  const meta = getAsset(it.assetId)?.meta;
+  const ch = it.channels;
+  if (!ch) return;
+  const text = axis === 'z' && ch.zProject ? `${ch.zProject === 'max' ? 'Max' : 'Mean'} projection` : stampText(meta, axis, axis === 'z' ? ch.z : ch.t);
+  editor.addItems([cornerText(it, text, '#ffffff', true)]);
+}
+
+export interface MontageOpts {
+  axis: 'z' | 't';
+  from: number;
+  to: number;
+  every: number;
+  cols: number;
+  gutterMm: number;
+  stamps: boolean;
+}
+
+/** Replace a stack panel by a grid of panels, one per Z slice or time point, within its width. */
+export function montage(it: ImageItem, o: MontageOpts) {
+  const meta = getAsset(it.assetId)?.meta;
+  if (!it.channels || !meta?.stack) return;
+  const n = o.axis === 'z' ? meta.stack.slices : meta.stack.frames;
+  const idx: number[] = [];
+  for (let i = Math.max(0, o.from); i <= Math.min(n - 1, o.to); i += Math.max(1, o.every)) idx.push(i);
+  if (idx.length < 2) return;
+  const cols = Math.max(1, Math.min(o.cols, idx.length));
+  const w = (it.w - (cols - 1) * o.gutterMm) / cols;
+  const h = w * (it.h / it.w);
+  const pg = editor.page;
+  const at = pg.items.indexOf(it);
+  const made: Item[] = [];
+  const panels: ImageItem[] = idx.map((v, k) => {
+    const p = clone(it) as ImageItem;
+    p.id = k === 0 ? it.id : uid();
+    p.x = it.x + (k % cols) * (w + o.gutterMm);
+    p.y = it.y + Math.floor(k / cols) * (h + o.gutterMm);
+    p.w = w;
+    p.h = h;
+    if (o.axis === 'z') { p.channels!.z = v; p.channels!.zProject = undefined; } else p.channels!.t = v;
+    p.label = { enabled: k === 0 && it.label.enabled, text: k === 0 ? it.label.text : '' };
+    p.scaleBar = { ...p.scaleBar, enabled: it.scaleBar.enabled && k === idx.length - 1 };
+    return p;
+  });
+  for (const p of panels.slice(1)) made.push(p);
+  if (o.stamps)
+    panels.forEach((p, k) => made.push(cornerText(p, stampText(meta, o.axis, idx[k]), '#ffffff', k === 0 && it.label.enabled && editor.project.style.labelPosition === 'inside')));
+  pg.items.splice(at, 1, panels[0]);
+  pg.items.push(...made);
+  editor.selection = panels.map((p) => p.id);
+  editor.commit();
+}
+
+/** Group panels into columns / rows by their centres. */
+function bands(items: Item[], axis: 'x' | 'y'): Item[][] {
+  const key = (i: Item) => (axis === 'x' ? i.x + i.w / 2 : i.y + i.h / 2);
+  const size = (i: Item) => (axis === 'x' ? i.w : i.h);
+  const out: Item[][] = [];
+  for (const it of [...items].sort((a, b) => key(a) - key(b))) {
+    const last = out[out.length - 1];
+    if (last && Math.abs(key(it) - key(last[0])) < Math.min(size(it), size(last[0])) / 2) last.push(it);
+    else out.push([it]);
+  }
+  return out;
+}
+
+/** Column titles above, row titles (vertical) left of a grid of selected panels. */
+export function addHeaders(items: Item[], colNames: string[], rowNames: string[]) {
+  const st = editor.project.style;
+  const size = Math.max(st.minFontPt, st.textSizePt);
+  const labelGap = st.labelPosition === 'outside' ? st.labelSizePt * PT_TO_MM + 1.2 : 0.8;
+  const made: TextItem[] = [];
+  bands(items, 'x').forEach((col, i) => {
+    const name = colNames[i]?.trim();
+    if (!name) return;
+    const b = unionBox(col);
+    const t = newText(name, { x: 0, y: 0 }, size);
+    t.align = 'middle';
+    t.x = b.x + b.w / 2 - t.w / 2;
+    t.y = b.y - labelGap - t.h;
+    made.push(t);
+  });
+  bands(items, 'y').forEach((row, i) => {
+    const name = rowNames[i]?.trim();
+    if (!name) return;
+    const b = unionBox(row);
+    const t = newText(name, { x: 0, y: 0 }, size);
+    t.vertical = true;
+    fitText(t);
+    t.x = b.x - t.w - 1;
+    t.y = b.y + b.h / 2 - t.h / 2;
+    made.push(t);
+  });
+  if (made.length) editor.addItems(made);
+}
+
+export const columnCount = (items: Item[]) => bands(items, 'x').length;
+export const rowCount = (items: Item[]) => bands(items, 'y').length;

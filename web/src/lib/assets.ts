@@ -2,6 +2,10 @@
 // live here (and in IndexedDB / the project zip), keyed by SHA-256.
 
 import { processedDims } from './adjust';
+import { applyLut } from './colormaps';
+import { svgTextInfo, unifySvgFont, type SvgTextInfo } from './svgfont';
+import { embeddedFaceCss } from './fonts.svelte';
+import { familyList } from './render';
 import { autoRange, composite, decodeTiff, loadEngine, processImage } from './engine';
 import type { AssetMeta, Channel, ChannelState, ImageItem, Rect, StackInfo } from './model';
 
@@ -85,6 +89,7 @@ export function parseStackMeta(
   let channels = samples > 1 ? samples : 1;
   let slices = 1, frames = 1, order = 'czt';
   let umPerPx: number | undefined;
+  let zStepUm: number | undefined, frameS: number | undefined;
   let names: string[] = [];
   const num = (re: RegExp) => { const m = desc.match(re); return m ? Number(m[1]) : undefined; };
 
@@ -99,6 +104,10 @@ export function parseStackMeta(
     const unit = desc.match(/unit=(\S+)/)?.[1];
     const k = unit ? unitToUm(unit) : null;
     if (k && xRes > 0) umPerPx = k / xRes;
+    const sp = num(/spacing=([\d.eE+-]+)/);
+    if (sp && sp > 0) zStepUm = sp * (k ?? 1);
+    const fi = num(/finterval=([\d.eE+-]+)/);
+    if (fi && fi > 0) frameS = fi;
   } else if (desc.includes('<OME')) {
     const g = (a: string) => desc.match(new RegExp(`<Pixels[^>]*\\b${a}="([^"]+)"`))?.[1];
     channels = Number(g('SizeC') ?? channels);
@@ -111,6 +120,12 @@ export function parseStackMeta(
     const k = unitToUm(unit);
     if (px > 0 && k) umPerPx = px * k;
     names = [...desc.matchAll(/<Channel[^>]*\bName="([^"]*)"/g)].map((m) => m[1]);
+    const pz = Number(g('PhysicalSizeZ'));
+    const kz = unitToUm(g('PhysicalSizeZUnit') ?? 'µm');
+    if (pz > 0 && kz) zStepUm = pz * kz;
+    const ti = Number(g('TimeIncrement'));
+    const tu = (g('TimeIncrementUnit') ?? 's').toLowerCase();
+    if (ti > 0) frameS = ti * ({ ms: 1e-3, min: 60, h: 3600 } as Record<string, number>)[tu] || ti;
     if (samples > 1) channels = samples;
   } else if (samples === 1) {
     slices = planes;
@@ -125,7 +140,7 @@ export function parseStackMeta(
     order = 'czt';
   }
   return {
-    stack: { planes, samples, bits, channels, slices, frames, order, channelNames: names },
+    stack: { planes, samples, bits, channels, slices, frames, order, channelNames: names, ...(zStepUm ? { zStepUm } : {}), ...(frameS ? { frameS } : {}) },
     umPerPx,
   };
 }
@@ -303,7 +318,7 @@ export function needsPipeline(item: ImageItem): boolean {
   const rt = store.get(item.assetId);
   if (!rt) return false;
   if (rt.meta.kind === 'stack') return true;
-  return rt.meta.kind === 'raster' && !!item.adjust?.length;
+  return rt.meta.kind === 'raster' && (!!item.adjust?.length || !!item.lut);
 }
 
 export const previewStep = (meta: AssetMeta) => Math.max(1, Math.ceil(Math.max(meta.width, meta.height) / PREVIEW_MAX));
@@ -320,8 +335,13 @@ function basePixels(rt: Runtime, ch: ChannelState | undefined, step: number): Pi
     const px = W * H;
     const n = ch.channels.length;
     const buf = new Uint16Array(px * n);
+    const t = Math.min(ch.t, s.frames - 1);
     ch.channels.forEach((c, i) => {
-      const p = planeIndex(s, c.index, Math.min(ch.z, s.slices - 1), Math.min(ch.t, s.frames - 1));
+      if (ch.zProject && s.slices > 1) {
+        buf.set(projectZ(rt.planes!, s, c.index, t, px, ch.zProject), i * px);
+        return;
+      }
+      const p = planeIndex(s, c.index, Math.min(ch.z, s.slices - 1), t);
       buf.set(rt.planes!.subarray(p * px, (p + 1) * px), i * px);
     });
     const data = timed('composite', w, h, () =>
@@ -346,16 +366,46 @@ function basePixels(rt: Runtime, ch: ChannelState | undefined, step: number): Pi
   return { data: new Uint8Array(ctx.getImageData(0, 0, w, h).data.buffer), w, h };
 }
 
-/** Channels composite + adjustments at 1/step resolution. */
+const projections = new WeakMap<Uint16Array, Map<string, Uint16Array>>();
+
+/** Maximum- or mean-intensity projection of one channel over all Z slices at frame t (cached). */
+function projectZ(planes: Uint16Array, s: StackInfo, c: number, t: number, px: number, mode: 'max' | 'mean'): Uint16Array {
+  const key = `${c}:${t}:${mode}`;
+  let cache = projections.get(planes);
+  if (!cache) projections.set(planes, (cache = new Map()));
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const out = new Uint16Array(px);
+  if (mode === 'max') {
+    for (let z = 0; z < s.slices; z++) {
+      const p = planeIndex(s, c, z, t) * px;
+      for (let i = 0; i < px; i++) { const v = planes[p + i]; if (v > out[i]) out[i] = v; }
+    }
+  } else {
+    const acc = new Float64Array(px);
+    for (let z = 0; z < s.slices; z++) {
+      const p = planeIndex(s, c, z, t) * px;
+      for (let i = 0; i < px; i++) acc[i] += planes[p + i];
+    }
+    for (let i = 0; i < px; i++) out[i] = Math.round(acc[i] / s.slices);
+  }
+  cache.set(key, out);
+  if (cache.size > 16) cache.delete(cache.keys().next().value!);
+  return out;
+}
+
+/** Channels composite + adjustments + colour map at 1/step resolution. */
 export function renderPixels(item: ImageItem, step: number): Pixels {
   const rt = store.get(item.assetId);
   if (!rt) throw new Error('image data missing');
-  const px = basePixels(rt, item.channels, step);
-  if (!item.adjust?.length) return px;
-  const r = timed('adjust', px.w, px.h, () => processImage(px.data, px.w, px.h, JSON.stringify(item.adjust), 1 / step));
-  const out = { data: r.data, w: r.width, h: r.height };
-  r.free();
-  return out;
+  let px = basePixels(rt, item.channels, step);
+  if (item.adjust?.length) {
+    const r = timed('adjust', px.w, px.h, () => processImage(px.data, px.w, px.h, JSON.stringify(item.adjust), 1 / step));
+    px = { data: r.data, w: r.width, h: r.height };
+    r.free();
+  }
+  if (item.lut) applyLut(px.data, item.lut.id, item.lut.reverse);
+  return px;
 }
 
 function toCanvas(p: Pixels): OffscreenCanvas {
@@ -377,7 +427,7 @@ let pumping = false;
 const MAX_CACHE = 40;
 
 const pipelineKey = (item: ImageItem, step: number) =>
-  `${item.assetId}|${step}|${JSON.stringify(item.channels ?? null)}|${JSON.stringify(item.adjust ?? null)}`;
+  `${item.assetId}|${step}|${JSON.stringify(item.channels ?? null)}|${JSON.stringify(item.adjust ?? null)}|${JSON.stringify(item.lut ?? null)}`;
 
 async function pump() {
   if (pumping) return;
@@ -436,11 +486,47 @@ export interface ImageSource {
   h: number;
 }
 
-/** Synchronous preview href; queues pipeline work in the background if needed. */
-export function previewSource(item: ImageItem): ImageSource | null {
+const svgInfos = new Map<string, SvgTextInfo>();
+const fontedUrls = new Map<string, string>();
+const fontedPending = new Set<string>();
+const svgText = (rt: Runtime) => new TextDecoder().decode(rt.bytes);
+
+/** Text in an SVG asset: count, sizes and fonts (cached). */
+export function svgInfo(assetId: string): SvgTextInfo | null {
+  const rt = store.get(assetId);
+  if (!rt || rt.meta.kind !== 'svg') return null;
+  let i = svgInfos.get(assetId);
+  if (!i) svgInfos.set(assetId, (i = svgTextInfo(svgText(rt), rt.meta.width)));
+  return i;
+}
+
+/** The SVG with its fonts replaced by `family`, as bytes; `faceCss` embeds the font (for on-screen previews). */
+function fontedSvg(rt: Runtime, family: string, faceCss = ''): Uint8Array {
+  let s = unifySvgFont(svgText(rt), familyList(family));
+  if (faceCss) s = s.replace(/<svg\b[^>]*>/, (open) => `${open}<style>${faceCss}</style>`);
+  return new TextEncoder().encode(s);
+}
+
+/** Synchronous preview href; queues pipeline work in the background if needed. `family` = figure font list, for plots set to use it. */
+export function previewSource(item: ImageItem, family?: string): ImageSource | null {
   const rt = store.get(item.assetId);
   if (!rt) return null;
   const [w, h] = processedDims(rt.meta, item.adjust);
+  if (rt.meta.kind === 'svg' && item.plotFont && family) {
+    const key = `${item.assetId}|${family}`;
+    const url = fontedUrls.get(key);
+    if (url) return { href: url, x: 0, y: 0, w, h };
+    if (!fontedPending.has(key)) {
+      fontedPending.add(key);
+      embeddedFaceCss(family)
+        .catch(() => '')
+        .then((css) => {
+          fontedUrls.set(key, URL.createObjectURL(new Blob([fontedSvg(rt, family, css) as BlobPart], { type: 'image/svg+xml' })));
+          fontedPending.delete(key);
+          onChange();
+        });
+    }
+  }
   if (!needsPipeline(item)) return rt.url ? { href: rt.url, x: 0, y: 0, w, h } : null;
   if (rt.meta.kind === 'stack' && !item.channels) return null;
   const step = previewStep(rt.meta);
@@ -480,13 +566,14 @@ function cropBounds(crop: Rect, w: number, h: number): Rect {
 }
 
 /** Self-contained (data URI) source for export, full resolution, pre-cropped for small files. */
-export async function exportSource(item: ImageItem): Promise<ImageSource | null> {
+export async function exportSource(item: ImageItem, family?: string): Promise<ImageSource | null> {
   const rt = store.get(item.assetId);
   if (!rt) return null;
   const { mime } = rt.meta;
   const [W, H] = processedDims(rt.meta, item.adjust);
   if (rt.meta.kind === 'svg') {
-    return { href: `data:image/svg+xml;base64,${toBase64(rt.bytes)}`, x: 0, y: 0, w: W, h: H };
+    const bytes = item.plotFont && family ? fontedSvg(rt, family) : rt.bytes;
+    return { href: `data:image/svg+xml;base64,${toBase64(bytes)}`, x: 0, y: 0, w: W, h: H };
   }
   const b = cropBounds(item.crop, W, H);
   const full = b.x === 0 && b.y === 0 && b.w === W && b.h === H;

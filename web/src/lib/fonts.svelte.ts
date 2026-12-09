@@ -125,6 +125,38 @@ async function fetchCached(url: string): Promise<ArrayBuffer | null> {
   return res.arrayBuffer();
 }
 
+/** Upright regular/bold font files per family, for embedding in SVG previews (SVG images cannot see page fonts). */
+const faceBytes = new Map<string, { buf: ArrayBuffer; weight: string }[]>();
+const BUNDLED_FILES: Record<string, string> = { Arimo: 'Arimo', Tinos: 'Tinos', Cousine: 'Cousine' };
+
+function b64(buf: ArrayBuffer): string {
+  const u = new Uint8Array(buf);
+  let s = '';
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+const faceCssCache = new Map<string, Promise<string>>();
+/** @font-face rules (data URLs) for `family`, regular and bold, for use inside an SVG image. */
+export function embeddedFaceCss(family: string): Promise<string> {
+  let p = faceCssCache.get(family);
+  if (p) return p;
+  p = (async () => {
+    let faces = faceBytes.get(family);
+    if (!faces && BUNDLED_FILES[family]) {
+      faces = [];
+      for (const [s, w] of [['Regular', '400'], ['Bold', '700']]) {
+        const res = await fetch(`${import.meta.env.BASE_URL}fonts/${BUNDLED_FILES[family]}-${s}.ttf`);
+        if (res.ok) faces.push({ buf: await res.arrayBuffer(), weight: w });
+      }
+    }
+    const name = family.replace(/['"\\]/g, '');
+    return (faces ?? []).map((f) => `@font-face{font-family:'${name}';font-weight:${f.weight};src:url(data:font/ttf;base64,${b64(f.buf)}) format('truetype')}`).join('');
+  })();
+  faceCssCache.set(family, p);
+  return p;
+}
+
 const nearest = (ws: number[], target: number) => ws.reduce((a, b) => (Math.abs(b - target) < Math.abs(a - target) ? b : a), ws[0]);
 const inflight = new Map<string, Promise<boolean>>();
 
@@ -158,6 +190,12 @@ export function ensureFont(family: string): Promise<boolean> {
           await face.load();
           document.fonts.add(face);
           addExportFont(new Uint8Array(buf));
+          if (style === 'normal') {
+            const list = faceBytes.get(family) ?? [];
+            list.push({ buf, weight: css });
+            faceBytes.set(family, list);
+            faceCssCache.delete(family);
+          }
           return 1;
         }),
       );

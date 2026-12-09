@@ -8,6 +8,7 @@ import { runExport } from './engine';
 import { computeLabels, readingOrder } from './layout';
 import { MM_PER_IN, type ImageItem, type Page, type Project } from './model';
 import { download, safeName } from './project';
+import { provenance, provenanceCsv } from './legend';
 import { renderPage } from './render';
 
 export type ExportFormat = 'pdf' | 'png' | 'tiff' | 'svg' | 'svg-outlined';
@@ -37,7 +38,7 @@ export const defaultExportOptions = (): ExportOptions => ({
 
 export async function exportSvgFor(page: Page, project: Project): Promise<string> {
   const sources = new Map<string, ImageSource | null>();
-  for (const it of page.items) if (it.type === 'image') sources.set(it.id, await exportSource(it));
+  for (const it of page.items) if (it.type === 'image') sources.set(it.id, await exportSource(it, project.style.fontFamily));
   return renderPage(page, project, { mode: 'export', source: (it: ImageItem) => sources.get(it.id) ?? null });
 }
 
@@ -172,4 +173,11 @@ export function layoutSpec(project: Project, pageIndex: number) {
 export function downloadLayout(project: Project, pageIndex: number) {
   const spec = layoutSpec(project, pageIndex);
   download(JSON.stringify(spec, null, 2), `${safeName(project.name)}-panels.json`, 'application/json');
+}
+
+/** Per-panel record of files, hashes, crops and processing: CSV for reviewers, JSON for scripts. */
+export function downloadProvenance(project: Project, format: 'csv' | 'json') {
+  const rows = provenance(project);
+  if (format === 'csv') download(provenanceCsv(rows), `${safeName(project.name)}-provenance.csv`, 'text/csv');
+  else download(JSON.stringify({ figure: project.name, generated: new Date().toISOString(), generator: 'Pub-Figurine', panels: rows }, null, 2), `${safeName(project.name)}-provenance.json`, 'application/json');
 }

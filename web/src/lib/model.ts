@@ -75,6 +75,8 @@ export interface ChannelState {
   z: number;
   t: number;
   invert: boolean;
+  /** Project all Z slices (at the current T) instead of showing slice z. */
+  zProject?: 'max' | 'mean';
 }
 
 interface Base {
@@ -111,6 +113,10 @@ export interface ImageItem extends Base {
   adjust?: AdjustOp[];
   /** Source file in the linked folder; the panel follows changes to it (see folder.svelte.ts). */
   link?: FileLink;
+  /** SVG plots: draw their text in the figure font (see svgfont.ts). */
+  plotFont?: boolean;
+  /** Colour map applied to the panel's intensity (see colormaps.ts). */
+  lut?: { id: string; reverse?: boolean };
 }
 
 /** A file in the linked folder, as last loaded: path relative to the folder root. */
@@ -140,7 +146,7 @@ export interface TextItem extends Base {
 }
 
 export interface ShapeItem extends Base {
-  type: 'rect' | 'ellipse' | 'line' | 'arrow';
+  type: 'rect' | 'ellipse' | 'line' | 'arrow' | 'bracket';
   stroke: string;
   strokePt: number;
   fill: string; // 'none' allowed
@@ -150,11 +156,32 @@ export interface ShapeItem extends Base {
   tail?: ArrowHead;
   /** Head size multiplier (1 = default). */
   headScale?: number;
+  /** Bracket: text above the bar (e.g. ***, n.s., p = 0.003) and its size. */
+  text?: string;
+  fontPt?: number;
+}
+
+/** A colour scale: gradient bar with ticks, range and a title. */
+export interface ColorbarItem extends Base {
+  type: 'colorbar';
+  cmap: string;
+  reverse?: boolean;
+  min: number;
+  max: number;
+  /** Title, e.g. "ΔF/F_{0}" or "Intensity (a.u.)". */
+  label: string;
+  vertical: boolean;
+  /** Number of ticks (about; values are rounded); 0 = only min and max. */
+  ticks: number;
+  fontPt: number;
+  color: string;
+  /** Outline around the bar (0 = none). */
+  outlinePt: number;
 }
 
 export type ArrowHead = 'none' | 'filled' | 'open' | 'stealth' | 'bar' | 'dot';
 
-export type Item = ImageItem | PlaceholderItem | TextItem | ShapeItem;
+export type Item = ImageItem | PlaceholderItem | TextItem | ShapeItem | ColorbarItem;
 export type Labelled = ImageItem | PlaceholderItem;
 
 export interface Page {
@@ -167,6 +194,8 @@ export interface Page {
   items: Item[];
   /** Folder path ('' = root) whose a.png, panel_b.svg… files fill this page's panels by letter. */
   folderFill?: string;
+  /** Figure legend (Markdown-ish: **bold**, *italic*), for the manuscript, not drawn on the page. */
+  legend?: string;
 }
 
 export interface StackInfo {
@@ -179,6 +208,9 @@ export interface StackInfo {
   /** Dimension order of planes, e.g. 'czt' (ImageJ) or 'zct'. */
   order: string;
   channelNames: string[];
+  /** Z step in µm and frame interval in seconds, when the file records them. */
+  zStepUm?: number;
+  frameS?: number;
 }
 
 export interface AssetMeta {
