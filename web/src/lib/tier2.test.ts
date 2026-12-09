@@ -117,3 +117,16 @@ describe('command palette matching', () => {
     expect(score('deut', 'Vision check: Deuteranopia')).toBeGreaterThan(0);
   });
 });
+
+describe('legend scale-bar line', () => {
+  it('lists panels without doubled brackets', () => {
+    const p = newProject();
+    p.assets.x = { id: 'x', name: 'a.png', mime: 'image/png', kind: 'raster', width: 100, height: 100, bytes: 1, umPerPx: 0.5 };
+    const mk = (id: string, x: number, len: number, insetOf?: string): ImageItem => ({
+      id, type: 'image', assetId: 'x', x, y: 5, w: 30, h: 30, crop: { x: 0, y: 0, w: 100, h: 100 }, label: { enabled: true, text: '' }, insetOf,
+      scaleBar: { ...defaultScaleBar(), enabled: true, lengthUm: len }, insetBox: { show: true, color: '#fff', widthPt: 0.5 }, border: { show: false, color: '#000', widthPt: 0.5 }, pixelated: false,
+    });
+    p.pages[0].items = [mk('a', 2, 20), mk('b', 40, 20), mk('i', 80, 5, 'a')];
+    expect(draftLegend(p, 0)).toContain('Scale bars: 20 µm (a, b); 5 µm (a inset).');
+  });
+});

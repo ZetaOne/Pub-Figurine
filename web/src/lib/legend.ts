@@ -99,7 +99,7 @@ export function draftLegend(p: Project, pageIndex: number): string {
     }
   }
   if (bars.size === 1) lines.push(`Scale bar${[...bars.values()][0].length > 1 ? 's' : ''}, ${[...bars.keys()][0]}.`);
-  else if (bars.size > 1) lines.push(`Scale bars: ${[...bars].map(([len, where]) => `${len} (${where.join(', ')})`).join('; ')}.`);
+  else if (bars.size > 1) lines.push(`Scale bars: ${[...bars].map(([len, where]) => `${len} (${where.map((t) => t.replace(/^\((.*)\)/, '$1')).join(', ')})`).join('; ')}.`);
   const brackets = page.items.filter((i) => i.type === 'bracket' && !i.hidden && i.text);
   if (brackets.some((b) => b.type === 'bracket' && /\*/.test(b.text ?? '')))
     lines.push('Mean ± s.e.m.; \\*P < 0.05, \\*\\*P < 0.01, \\*\\*\\*P < 0.001 (state the test, n and what n is).');
