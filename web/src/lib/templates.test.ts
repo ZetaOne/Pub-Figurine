@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { SAMPLES, TEMPLATES } from './templates';
 import { presetById } from './presets';
@@ -9,7 +8,8 @@ describe('templates', () => {
     for (const t of TEMPLATES) expect(presetById(t.presetId), t.id).toBeTruthy();
   });
   it('only use sample files that exist', () => {
-    for (const name of Object.keys(SAMPLES)) expect(existsSync(`public/samples/${name}`), name).toBe(true);
+    const files = new Set(Object.keys(import.meta.glob('../../public/samples/*')).map((f) => f.split('/').pop()));
+    for (const name of Object.keys(SAMPLES)) expect(files.has(name), name).toBe(true);
     for (const t of TEMPLATES) for (const p of t.panels) expect(SAMPLES[p.sample], `${t.id}: ${p.sample}`).toBeTruthy();
   });
   it('keep every panel on the page', () => {
