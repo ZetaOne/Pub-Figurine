@@ -42,6 +42,7 @@
     arrow: 'arrow',
     bracket: 'bracket',
     colorbar: 'colorbar',
+    icon: 'icons',
   };
 
   function layerName(it: Item): string {
@@ -51,6 +52,7 @@
     if (it.type === 'placeholder') return pre + 'Empty panel';
     if (it.type === 'text') return plainText(it.text).split('\n')[0].slice(0, 40) || 'Text';
     if (it.type === 'colorbar') return `Colour bar · ${it.label || it.cmap}`;
+    if (it.type === 'icon') return `Icon · ${it.name}`;
     if (it.type === 'bracket') return `Bracket ${it.text ?? ''}`.trim();
     return { rect: 'Box', ellipse: 'Ellipse', line: 'Line', arrow: 'Arrow' }[it.type];
   }

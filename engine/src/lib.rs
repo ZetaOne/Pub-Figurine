@@ -17,6 +17,7 @@
 //! can be tested natively, and a thin `#[wasm_bindgen]` wrapper.
 
 pub mod color;
+pub mod eps;
 pub mod imageops;
 mod microscopy;
 pub mod pdfx;
@@ -273,6 +274,11 @@ impl Engine {
         Ok(vec![w, h])
     }
 
+    pub fn to_eps_core(&self, svg: &str, title: &str, patch_dpi: f32) -> R<Vec<u8>> {
+        let tree = self.parse(svg)?;
+        eps::to_eps(&tree, &eps::EpsOptions { title, patch_dpi })
+    }
+
     pub fn outline_svg_core(&self, svg: &str) -> R<String> {
         let tree = self.parse(svg)?;
         Ok(tree.to_string(&usvg::WriteOptions::default()))
@@ -376,6 +382,12 @@ impl Engine {
     }
 
     /// Re-serialise an SVG with text converted to outlines (paths).
+    /// One page as EPS (vector; transparent regions flattened at `patch_dpi`).
+    #[wasm_bindgen(js_name = toEps)]
+    pub fn to_eps(&self, svg: &str, title: &str, patch_dpi: f32) -> Result<Vec<u8>, JsValue> {
+        self.to_eps_core(svg, title, patch_dpi).map_err(js)
+    }
+
     #[wasm_bindgen(js_name = outlineSvg)]
     pub fn outline_svg(&self, svg: &str) -> Result<String, JsValue> {
         self.outline_svg_core(svg).map_err(js)

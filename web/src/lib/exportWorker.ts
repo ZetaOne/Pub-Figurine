@@ -61,6 +61,9 @@ self.onmessage = async (ev: MessageEvent) => {
       case 'raster':
         result = engine.toRaster(msg.svg, msg.dpi, msg.format, msg.color, msg.compression);
         break;
+      case 'eps':
+        result = engine.toEps(msg.svg, msg.title, msg.dpi);
+        break;
       case 'outline':
         result = engine.outlineSvg(msg.svg);
         break;

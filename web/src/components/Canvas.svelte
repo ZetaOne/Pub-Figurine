@@ -4,6 +4,7 @@
   import { bbox, rotatePoint, snapRect, snapValue, unionBox, type Guide } from '../lib/layout';
   import type { ImageItem, Item, Rect } from '../lib/model';
   import { renderPage } from '../lib/render';
+  import RoiDraw from './RoiDraw.svelte';
   import { editor, VIEW_MODES } from '../lib/store.svelte';
   import { DRAG_TYPE, folder } from '../lib/folder.svelte';
 
@@ -48,6 +49,12 @@
     const z = Math.min((r.width - 80) / (page.widthMm * PX_PER_MM), (r.height - 120) / (page.heightMm * PX_PER_MM));
     editor.zoom = Math.max(0.1, Math.min(8, z));
   }
+  // ROI drawing stops when its panel leaves the page (deleted, or another page shown).
+  $effect(() => {
+    const d = editor.roiDraw;
+    if (d && !page.items.some((i) => i.id === d.itemId && i.type === 'image')) editor.roiDraw = null;
+  });
+
   let lastPageId = '';
   $effect(() => {
     if (page.id !== lastPageId) {
@@ -550,6 +557,10 @@
             <line class="guide" x1={-500} y1={g.pos} x2={page.widthMm + 500} y2={g.pos} stroke-width={1 / scale} />
           {/if}
         {/each}
+        {#if editor.roiDraw}
+          {@const target = page.items.find((i) => i.id === editor.roiDraw?.itemId)}
+          {#if target?.type === 'image'}<RoiDraw item={target} {toMm} {scale} />{/if}
+        {/if}
         {#if marquee}
           <rect class="marquee" x={marquee.x} y={marquee.y} width={marquee.w} height={marquee.h} stroke-width={1 / scale} />
         {/if}

@@ -51,6 +51,7 @@ export type ExportRequest =
   | { op: 'proof'; svg: string; dpi: number }
   | { op: 'raster'; svg: string; dpi: number; format: 'png' | 'tiff'; color: string; compression: string }
   | { op: 'outline'; svg: string }
+  | { op: 'eps'; svg: string; title: string; dpi: number }
   | { op: 'size'; svg: string; dpi: number };
 
 type Pending = { resolve: (v: unknown) => void; reject: (e: Error) => void };

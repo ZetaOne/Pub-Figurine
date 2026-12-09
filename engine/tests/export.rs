@@ -233,3 +233,72 @@ fn tiff_roundtrip_all_compressions_and_modes() {
         }
     }
 }
+
+fn b64(d: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::new();
+    for c in d.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            s.push(if i <= c.len() { T[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
+        }
+    }
+    s
+}
+
+/// A page with everything the EPS writer handles: shapes, dashes, text, clip,
+/// PNG and JPEG images, a semi-transparent box, a gradient and a nested SVG.
+fn eps_page() -> String {
+    let mut png = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut png, 64, 48);
+        enc.set_color(png::ColorType::Rgb);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut w = enc.write_header().unwrap();
+        let px: Vec<u8> = (0..64 * 48).flat_map(|i| { let (x, y) = (i % 64, i / 64); [(x * 4) as u8, (y * 5) as u8, 128] }).collect();
+        w.write_image_data(&px).unwrap();
+    }
+    let jpg = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../web/public/samples/histology-he.jpg")).unwrap();
+    let plot = r##"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30" viewBox="0 0 40 30"><rect width="40" height="30" fill="#fff"/><polyline points="2,28 10,10 20,20 38,2" fill="none" stroke="#d62728" stroke-width="1.2"/><circle cx="20" cy="20" r="3" fill="#2ca02c"/></svg>"##;
+    format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="89mm" height="60mm" viewBox="0 0 89 60">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#440154"/><stop offset="1" stop-color="#fde725"/></linearGradient>
+  <clipPath id="c"><circle cx="70" cy="15" r="10"/></clipPath></defs>
+  <rect width="89" height="60" fill="#fff"/>
+  <image x="3" y="3" width="30" height="22.5" preserveAspectRatio="none" href="data:image/png;base64,{}"/>
+  <rect x="5" y="15" width="20" height="8" fill="#000" fill-opacity="0.4"/>
+  <image x="36" y="3" width="24" height="18" preserveAspectRatio="none" href="data:image/jpeg;base64,{}"/>
+  <g clip-path="url(#c)"><rect x="55" y="0" width="30" height="30" fill="#1f77b4"/><path d="M55 5 L85 25" stroke="#fff" stroke-width="2"/></g>
+  <line x1="3" y1="30" x2="60" y2="30" stroke="#e377c2" stroke-width="0.6" stroke-dasharray="2 1"/>
+  <rect x="3" y="33" width="30" height="4" fill="url(#g)"/>
+  <polygon points="40,33 55,33 50,45" fill="#ff7f0e" stroke="#000" stroke-width="0.4" stroke-linejoin="round"/>
+  <image x="60" y="30" width="26" height="19.5" href="data:image/svg+xml;base64,{}"/>
+  <text x="3" y="45" font-family="Arimo" font-size="4">EPS µm α 10</text>
+  <g transform="rotate(-20 20 52)"><text x="10" y="55" font-family="Arimo" font-size="3" fill="#9467bd">rotated</text></g>
+</svg>"##,
+        b64(&png),
+        b64(&jpg),
+        b64(plot.as_bytes())
+    )
+}
+
+#[test]
+fn eps_is_vector_postscript() {
+    let e = engine();
+    let svg = eps_page();
+    let eps = e.to_eps_core(&svg, "test (figure)", 300.0).unwrap();
+    let s = String::from_utf8_lossy(&eps);
+    assert!(s.starts_with("%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 253 171\n"), "{}", &s[..120]);
+    assert!(s.contains("/DCTDecode filter"), "JPEG passed through");
+    assert!(s.contains("/FlateDecode filter"), "PNG written");
+    assert!(s.contains("setdash"), "dashed line");
+    assert!(s.contains("clip newpath"), "clip path");
+    assert_eq!(s.matches("% flattened transparency").count(), 2, "translucent box and gradient flattened");
+    assert!(!s.contains("NaN") && !s.contains("inf"));
+    assert!(s.trim_end().ends_with("%%EOF"));
+    // For a visual check against Ghostscript: EPS_OUT=dir cargo test eps
+    if let Ok(dir) = std::env::var("EPS_OUT") {
+        std::fs::write(format!("{dir}/page.eps"), &eps).unwrap();
+        std::fs::write(format!("{dir}/page.png"), e.to_raster_core(&svg, 150.0, "png", "rgb", "none").unwrap()).unwrap();
+    }
+}

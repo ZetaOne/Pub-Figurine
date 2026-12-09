@@ -2,10 +2,11 @@
 
 import { angledBox, bandSignal, ladderBands, laneCentres, type Signal } from './blot';
 import { pathOf, setPath } from './groups';
+import { mathSize, texOf, typeset } from './math';
 import { getAsset, renderPixels, sourceSize } from './assets';
 import { ensureFont, noteRecent } from './fonts.svelte';
 import { arrangeInGrid, gridCells, makePlaceholders, readingOrder, unionBox, type GridSpec, layoutCells, type LayoutArea } from './layout';
-import { PT_TO_MM, uid, type ImageItem, type Item, type PlaceholderItem, type ShapeItem, type TextItem } from './model';
+import { PT_TO_MM, uid, type IconItem, type ImageItem, type Item, type PlaceholderItem, type ShapeItem, type TextItem } from './model';
 import { presetById } from './presets';
 import { measureText } from './render';
 import { editor } from './store.svelte';
@@ -24,7 +25,7 @@ export function newText(text = 'Text', at = { x: 10, y: 10 }, sizePt?: number): 
 
 /** Resize a text box to its content (keeping the anchor edge fixed). */
 export function fitText(it: TextItem) {
-  const m = measureText(it, editor.project.style.fontFamily);
+  const m = it.latex && it.math && it.math.tex === texOf(it) ? mathSize(it.math, it.sizePt * PT_TO_MM) : measureText(it, editor.project.style.fontFamily);
   if (it.vertical) {
     const cx = it.x + it.w / 2, cy = it.y + it.h / 2;
     it.w = m.h; it.h = m.w;
@@ -584,4 +585,17 @@ export function addBlotLabels(it: ImageItem, o: BlotOpts): string {
     o.markers.length ? (bands ? 'markers placed on the ladder bands' : 'markers spaced evenly: drag each into place (click twice to pick one)') : '',
   ].filter(Boolean);
   return notes.join('; ');
+}
+
+// ---------- icons ----------
+
+/** Add a library icon (10 mm, centred on the page, or beside the selected item). */
+export function addIcon(name: string, paths: string[]) {
+  const pg = editor.page;
+  const sel = editor.selected[0];
+  const size = 10;
+  const at = sel ? { x: Math.min(pg.widthMm - size, sel.x + sel.w + 2), y: sel.y } : { x: pg.widthMm / 2 - size / 2, y: pg.heightMm / 2 - size / 2 };
+  const it: IconItem = { id: uid(), type: 'icon', name, paths: [...paths], color: '#1f2937', x: at.x, y: at.y, w: size, h: size };
+  editor.addItems([it]);
+  editor.select([it.id]);
 }

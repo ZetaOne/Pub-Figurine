@@ -7,9 +7,9 @@ import { coverCrop } from './layout';
 import type { ImageItem, Item, ShapeItem, TextItem } from './model';
 import { editor } from './store.svelte';
 
-type Kind = 'image' | 'text' | 'shape';
+type Kind = 'image' | 'text' | 'shape' | 'icon';
 const kindOf = (it: Item): Kind | null =>
-  it.type === 'image' || it.type === 'placeholder' ? 'image' : it.type === 'text' ? 'text' : it.type === 'rect' || it.type === 'ellipse' || it.type === 'line' || it.type === 'arrow' || it.type === 'bracket' ? 'shape' : null;
+  it.type === 'image' || it.type === 'placeholder' ? 'image' : it.type === 'text' ? 'text' : it.type === 'rect' || it.type === 'ellipse' || it.type === 'line' || it.type === 'arrow' || it.type === 'bracket' ? 'shape' : it.type === 'icon' ? 'icon' : null;
 
 interface Clip {
   kind: Kind;
@@ -54,7 +54,7 @@ function pasteImage(src: ImageItem | Item, it: Item) {
 }
 
 function pasteText(src: TextItem, it: TextItem) {
-  Object.assign(it, { sizePt: src.sizePt, color: src.color, bold: src.bold, italic: src.italic, align: src.align, vertical: src.vertical, fontFamily: src.fontFamily });
+  Object.assign(it, { sizePt: src.sizePt, color: src.color, bold: src.bold, italic: src.italic, align: src.align, vertical: src.vertical, fontFamily: src.fontFamily, latex: src.latex });
 }
 
 function pasteShape(src: ShapeItem, it: ShapeItem) {
@@ -72,6 +72,7 @@ export function pasteStyle(items: Item[]) {
     if (kindOf(it) !== c.kind || it.id === c.item.id) continue;
     if (c.kind === 'image') pasteImage(c.item, it);
     else if (c.kind === 'text') pasteText(c.item as TextItem, it as TextItem);
+    else if (c.kind === 'icon' && it.type === 'icon' && c.item.type === 'icon') it.color = c.item.color;
     else pasteShape(c.item as ShapeItem, it as ShapeItem);
     n++;
   }

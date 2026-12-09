@@ -23,6 +23,7 @@
     tiff: 'Raster TIFF with DPI tags — what most journals ask for in "final figure files".',
     svg: 'Editable vector SVG (for Illustrator/Inkscape). Uses the Arimo/Tinos fonts.',
     'svg-outlined': 'SVG with all text converted to paths — looks identical everywhere, text no longer editable.',
+    eps: 'Vector EPS (PostScript 3) for journals that still ask for it. Text becomes outlines; transparent parts (e.g. translucent boxes, gradients) are flattened to images at the resolution below.',
   };
 
   $effect(() => {
@@ -107,7 +108,7 @@
   <div class="dialog" role="dialog" aria-modal="true" aria-label="Export">
     <h2>Export</h2>
     <div class="formats">
-      {#each [['pdf', 'PDF'], ['tiff', 'TIFF'], ['png', 'PNG'], ['svg', 'SVG'], ['svg-outlined', 'SVG (outlined)']] as [v, l] (v)}
+      {#each [['pdf', 'PDF'], ['tiff', 'TIFF'], ['png', 'PNG'], ['svg', 'SVG'], ['svg-outlined', 'SVG (outlined)'], ['eps', 'EPS']] as [v, l] (v)}
         <button class:active={o.format === v} onclick={() => (o.format = v as ExportOptions['format'])}>{l}</button>
       {/each}
     </div>
@@ -130,6 +131,15 @@
       {#if o.pdfx}
         <p class="note">PDF/X-4: colours stay ICC-tagged sRGB and the print condition below is attached as the output intent; the printer converts to CMYK. Written to the PDF/X-4 rules, but not certified — run a preflight in Acrobat if your printer requires it.</p>
       {/if}
+    {/if}
+
+    {#if o.format === 'eps'}
+      <div class="row">
+        <span>Flatten at</span>
+        {#each [300, 600] as d (d)}
+          <label><input type="radio" bind:group={o.dpi} value={d} /> {d} dpi</label>
+        {/each}
+      </div>
     {/if}
 
     {#if raster}

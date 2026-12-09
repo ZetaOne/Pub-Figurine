@@ -10,8 +10,9 @@ import { MM_PER_IN, type ImageItem, type Page, type Project } from './model';
 import { download, safeName } from './project';
 import { provenance, provenanceCsv } from './legend';
 import { renderPage } from './render';
+import { ensureMath } from './mathState.svelte';
 
-export type ExportFormat = 'pdf' | 'png' | 'tiff' | 'svg' | 'svg-outlined';
+export type ExportFormat = 'pdf' | 'png' | 'tiff' | 'svg' | 'svg-outlined' | 'eps';
 
 export interface ExportOptions {
   format: ExportFormat;
@@ -37,6 +38,7 @@ export const defaultExportOptions = (): ExportOptions => ({
 });
 
 export async function exportSvgFor(page: Page, project: Project): Promise<string> {
+  await ensureMath(page.items);
   const sources = new Map<string, ImageSource | null>();
   for (const it of page.items) if (it.type === 'image') sources.set(it.id, await exportSource(it, project.style.fontFamily));
   return renderPage(page, project, { mode: 'export', source: (it: ImageItem) => sources.get(it.id) ?? null });
@@ -64,8 +66,9 @@ const MIME: Record<ExportFormat, string> = {
   tiff: 'image/tiff',
   svg: 'image/svg+xml',
   'svg-outlined': 'image/svg+xml',
+  eps: 'application/postscript',
 };
-const EXT: Record<ExportFormat, string> = { pdf: 'pdf', png: 'png', tiff: 'tif', svg: 'svg', 'svg-outlined': 'svg' };
+const EXT: Record<ExportFormat, string> = { pdf: 'pdf', png: 'png', tiff: 'tif', svg: 'svg', 'svg-outlined': 'svg', eps: 'eps' };
 
 export async function runExportJob(project: Project, pageIndex: number, o: ExportOptions, progress: (msg: string) => void): Promise<void> {
   const pages = o.pages === 'all' ? project.pages : [project.pages[pageIndex]];
@@ -104,6 +107,8 @@ export async function runExportJob(project: Project, pageIndex: number, o: Expor
     else if (o.format === 'svg-outlined') {
       const out = await runExport<string>({ op: 'outline', svg: svgs[i] });
       outputs.push({ name, data: withMmSize(out, pages[i]) });
+    } else if (o.format === 'eps') {
+      outputs.push({ name, data: await runExport<Uint8Array>({ op: 'eps', svg: svgs[i], title: `${project.name} — ${pages[i].name}`, dpi: Math.min(1200, o.dpi) }) });
     }
     else {
       const color = o.format === 'png' && o.color === 'cmyk' ? 'rgb' : o.color;

@@ -3,6 +3,7 @@
 // SHA-256 of their bytes), so it is deterministic, diffable and versioned.
 
 import type { AdjustOp } from './adjust';
+import type { MathRender } from './math';
 
 export const FORMAT = 'pub-figurine';
 export const FORMAT_VERSION = 1;
@@ -124,6 +125,25 @@ export interface ImageItem extends Base {
   plotFont?: boolean;
   /** Colour map applied to the panel's intensity (see colormaps.ts). */
   lut?: { id: string; reverse?: boolean };
+  /** Regions of interest drawn on the panel (see rois.ts). */
+  rois?: Roi[];
+  /** Show each ROI's name next to it. */
+  roiNames?: boolean;
+}
+
+export type RoiKind = 'polygon' | 'freehand' | 'rect' | 'oval' | 'line' | 'polyline' | 'point';
+
+export interface Roi {
+  id: Id;
+  kind: RoiKind;
+  /** Source pixels; rect / oval: two opposite corners. */
+  pts: [number, number][];
+  name?: string;
+  color: string;
+  widthPt: number;
+  /** Fill colour (drawn at 30 % opacity); unset = outline only. */
+  fill?: string;
+  dashed?: boolean;
 }
 
 /** A file in the linked folder, as last loaded: path relative to the folder root. */
@@ -151,6 +171,10 @@ export interface TextItem extends Base {
   vertical: boolean;
   /** Own font; unset = the figure font. */
   fontFamily?: string;
+  /** Typeset as LaTeX (lines with $…$ are text with inline maths). */
+  latex?: boolean;
+  /** The typeset maths (see math.ts), kept so pages render and export without MathJax. */
+  math?: MathRender;
 }
 
 export interface ShapeItem extends Base {
@@ -189,7 +213,16 @@ export interface ColorbarItem extends Base {
 
 export type ArrowHead = 'none' | 'filled' | 'open' | 'stealth' | 'bar' | 'dot';
 
-export type Item = ImageItem | PlaceholderItem | TextItem | ShapeItem | ColorbarItem;
+/** A vector icon from the bundled library (see icons.ts), drawn on a 48 × 48 grid, scaled to fit its box. */
+export interface IconItem extends Base {
+  type: 'icon';
+  name: string;
+  /** Path data; a leading "!" means the even-odd fill rule. */
+  paths: string[];
+  color: string;
+}
+
+export type Item = ImageItem | PlaceholderItem | TextItem | ShapeItem | ColorbarItem | IconItem;
 export type Labelled = ImageItem | PlaceholderItem;
 
 export interface Page {

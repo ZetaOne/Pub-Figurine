@@ -6,9 +6,11 @@
 import type { ImageSource } from './assets';
 import type { Rect } from './model';
 import { pathOf } from './groups';
+import { mathSize, mathSvg, texOf } from './math';
+import { isArea, outline, toPage } from './rois';
 import { bbox, computeLabels, unionBox } from './layout';
 import { colorAt, niceTicks } from './colormaps';
-import { CAP_HEIGHT, isLabelled, PT_TO_MM, UNIT_UM, type ArrowHead, type ColorbarItem, type ImageItem, type Item, type Page, type Project, type ScaleUnit, type ShapeItem, type TextItem } from './model';
+import { CAP_HEIGHT, isLabelled, PT_TO_MM, UNIT_UM, type ArrowHead, type ColorbarItem, type IconItem, type ImageItem, type Item, type Page, type Project, type ScaleUnit, type ShapeItem, type TextItem } from './model';
 
 export interface RenderOptions {
   mode: 'preview' | 'export';
@@ -59,6 +61,8 @@ function renderImage(it: ImageItem, project: Project, page: Page, opts: RenderOp
     const sw = ins.insetBox.widthPt * PT_TO_MM;
     out += `<rect x="${n(x1 + sw / 2)}" y="${n(y1 + sw / 2)}" width="${n(Math.max(0, x2 - x1 - sw))}" height="${n(Math.max(0, y2 - y1 - sw))}" fill="none" stroke="${esc(ins.insetBox.color)}" stroke-width="${n(sw)}"/>`;
   }
+
+  if (it.rois?.length) out += renderRois(it, project);
 
   if (it.border.show) {
     const sw = it.border.widthPt * PT_TO_MM;
@@ -235,6 +239,16 @@ export const plainText = (s: string) => s.split('\n').map((l) => parseRich(l).ma
 
 function renderText(it: TextItem, project: Project): string {
   const fs = it.sizePt * PT_TO_MM;
+  // LaTeX: typeset paths (a stale or missing render shows the source until it is typeset).
+  if (it.latex && it.math && it.math.tex === texOf(it)) {
+    const { w, h } = mathSize(it.math, fs);
+    if (it.vertical) {
+      const cx = it.x + it.w / 2, cy = it.y + it.h / 2;
+      return `<g transform="rotate(-90 ${n(cx)} ${n(cy)})">${mathSvg(it.math, cx - w / 2, cy - h / 2, fs, esc(it.color))}</g>`;
+    }
+    const x = it.align === 'start' ? it.x : it.align === 'middle' ? it.x + it.w / 2 - w / 2 : it.x + it.w - w;
+    return mathSvg(it.math, x, it.y, fs, esc(it.color));
+  }
   const lines = it.text.split('\n');
   const attrs = `${fontAttrs(it.fontFamily ?? project.style.fontFamily, it.sizePt, it.bold, it.italic)} fill="${esc(it.color)}" text-anchor="${it.align}"`;
   if (it.vertical) {
@@ -250,6 +264,40 @@ function renderText(it: TextItem, project: Project): string {
     .map((l, i) => `<tspan x="${n(ax)}" y="${n(it.y + fs * TEXT_ASCENT + i * fs * LINE_HEIGHT)}">${richSpans(l, fs)}</tspan>`)
     .join('');
   return `<text ${attrs}>${tsp}</text>`;
+}
+
+/** ROIs of a panel, clipped to it; names (optional) at the top-left of each. */
+export function renderRois(it: ImageItem, project: Project): string {
+  let body = '', names = '';
+  const fsPt = Math.max(project.style.minFontPt, project.style.textSizePt - 1);
+  for (const r of it.rois ?? []) {
+    const sw = r.widthPt * PT_TO_MM;
+    const dash = r.dashed ? ` stroke-dasharray="${n(sw * 4)} ${n(sw * 3)}"` : '';
+    const stroke = `stroke="${esc(r.color)}" stroke-width="${n(sw)}" stroke-linejoin="round" stroke-linecap="round"${dash}`;
+    const p = outline(r).map((q) => toPage(it, q));
+    if (!p.length) continue;
+    if (r.kind === 'point') {
+      const rad = Math.max(0.5, sw * 1.6);
+      for (const [x, y] of p) body += `<circle cx="${n(x)}" cy="${n(y)}" r="${n(rad)}" fill="${esc(r.fill ?? r.color)}" stroke="#ffffff" stroke-width="${n(rad * 0.35)}"/>`;
+    } else {
+      const pts = p.map(([x, y]) => `${n(x)},${n(y)}`).join(' ');
+      const fill = r.fill && isArea(r.kind) ? `fill="${esc(r.fill)}" fill-opacity="0.3"` : 'fill="none"';
+      body += isArea(r.kind) ? `<polygon points="${pts}" ${fill} ${stroke}/>` : `<polyline points="${pts}" fill="none" ${stroke}/>`;
+    }
+    if (it.roiNames && r.name) {
+      const x = Math.min(...p.map((q) => q[0])), y = Math.min(...p.map((q) => q[1]));
+      names += `<text x="${n(x)}" y="${n(Math.max(it.y + fsPt * PT_TO_MM * CAP_HEIGHT + 0.4, y - 0.6))}" fill="${esc(r.color)}" ${fontAttrs(project.style.fontFamily, fsPt, false, false)}>${esc(r.name)}</text>`;
+    }
+  }
+  return `<svg x="${n(it.x)}" y="${n(it.y)}" width="${n(it.w)}" height="${n(it.h)}" viewBox="${n(it.x)} ${n(it.y)} ${n(it.w)} ${n(it.h)}" overflow="hidden">${body}${names}</svg>`;
+}
+
+/** Library icon: uniformly scaled to fit its box, centred. */
+export function renderIcon(it: IconItem): string {
+  const s = Math.min(it.w, it.h) / 48;
+  const x = it.x + (it.w - 48 * s) / 2, y = it.y + (it.h - 48 * s) / 2;
+  const paths = it.paths.map((d) => (d[0] === '!' ? `<path fill-rule="evenodd" d="${esc(d.slice(1))}"/>` : `<path d="${esc(d)}"/>`)).join('');
+  return `<g transform="translate(${n(x)} ${n(y)}) scale(${+s.toFixed(5)})" fill="${esc(it.color)}">${paths}</g>`;
 }
 
 /** Significance bracket: text centred above a bar with down-ticks at both ends. */
@@ -405,6 +453,8 @@ function renderItemBody(it: Item, project: Project, page: Page, opts: RenderOpti
         : '';
     case 'colorbar':
       return renderColorbar(it, project);
+    case 'icon':
+      return renderIcon(it);
     default:
       return renderShape(it, project);
   }

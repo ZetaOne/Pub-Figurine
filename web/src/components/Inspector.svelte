@@ -8,6 +8,8 @@
   import ColormapSelect from './ColormapSelect.svelte';
   import StackTools from './StackTools.svelte';
   import BlotTools from './BlotTools.svelte';
+  import RoiTools from './RoiTools.svelte';
+  import { mathState } from '../lib/mathState.svelte';
   import { COLORMAPS } from '../lib/colormaps';
   import FontPicker from './FontPicker.svelte';
   import ColorField from './ColorField.svelte';
@@ -389,6 +391,13 @@
           </section>
         {/if}
 
+        {#if !one.insetOf}
+          <section>
+            <h3>ROIs</h3>
+            <RoiTools item={one} />
+          </section>
+        {/if}
+
         {#if info.meta.kind !== 'svg' && !one.insetOf}
           <section>
             <BlotTools item={one} />
@@ -427,7 +436,13 @@
           >Font
           <FontPicker value={one.fontFamily} defaultLabel="Figure font" onpick={(f) => setTextFont(one, f)} />
         </div>
-        <p class="note">Superscript: <code>µm^2</code>, <code>Ca^&#123;2+&#125;</code> · subscript: <code>H_&#123;2&#125;O</code> · literal: <code>\^</code></p>
+        <label class="check" title="Typeset with LaTeX (MathJax): a line with $…$ is text with inline maths, otherwise the whole line is maths"><input type="checkbox" checked={!!one.latex} onchange={(e) => { one.latex = e.currentTarget.checked || undefined; if (!one.latex) { delete one.math; fitText(one); } commit(); }} /> LaTeX</label>
+        {#if one.latex}
+          {#if mathState.errors[one.id]}<p class="note bad">{mathState.errors[one.id]}</p>{/if}
+          <p class="note">Maths: <code>\Delta F/F_0</code>, <code>\frac&#123;a&#125;&#123;b&#125;</code>, <code>\ce&#123;Ca^2+&#125;</code> · text with maths: <code>$\alpha$-tubulin</code>. Exported as outlines.</p>
+        {:else}
+          <p class="note">Superscript: <code>µm^2</code>, <code>Ca^&#123;2+&#125;</code> · subscript: <code>H_&#123;2&#125;O</code> · literal: <code>\^</code></p>
+        {/if}
         <div class="grid2">
           <NumField label="Size" unit="pt" bind:value={one.sizePt} min={1} step={0.5} onset={(v) => { one.sizePt = v; fitText(one); }} />
           <ColorField bind:value={one.color} onchange={commit} />
@@ -457,6 +472,14 @@
         </div>
         <NumField label="Text size" unit="pt" value={br.fontPt ?? st.textSizePt} min={3} step={0.5} onset={(v) => (br.fontPt = v)} />
         <p class="note">Drag the box to span the two groups; its height sets the length of the end ticks. With two bars or panels selected, Add bracket spans them.</p>
+      </section>
+    {/if}
+
+    {#if one.type === 'icon'}
+      <section>
+        <h3>Icon</h3>
+        <ColorField bind:value={one.color} onchange={commit} />
+        <p class="note">{one.name} · from Health Icons (CC0, public domain). Drag a corner to resize; it keeps its proportions.</p>
       </section>
     {/if}
 
@@ -700,6 +723,9 @@
     border-radius: 10px;
     padding: 8px 10px;
     line-height: 1.5;
+  }
+  .note.bad {
+    color: #b91c1c;
   }
   .meta .bad {
     color: #c81e3a;

@@ -23,7 +23,7 @@ Arrange microscopy images and plots into multi-panel figures sized for your jour
 1. Open the app and pick a **template** (38 of them, in six categories), or a **blank figure** at a journal size.
 2. Drop images onto the panels. Use PNG, JPEG, TIFF (including 16-bit multichannel stacks) or SVG plots from matplotlib, ggplot2 or Prism.
 3. Adjust the labels, scale bars, crops and fonts. **Preflight** flags small text, low-resolution images and red/green merges.
-4. Click **Export**: vector PDF for the journal, CMYK TIFF for print, PNG or SVG for slides.
+4. Click **Export**: vector PDF (or EPS) for the journal, CMYK TIFF for print, PNG or SVG for slides.
 
 Work is autosaved in the browser. **Save** writes a `.pubfig` file that you can reopen anywhere.
 
@@ -85,6 +85,8 @@ How it behaves:
 - **Colour swatches:** every colour field has colour-blind-safe palettes (Okabe–Ito, Paul Tol, ColorBrewer) and the colours already in your figure.
 - **Automatic panel labels:** a, A, (a), A., 1, i or I, inside or outside the panel, with per-panel overrides.
 - Superscripts and subscripts in text: `µm^2`, `Ca^{2+}`, `H_{2}O`.
+- **LaTeX maths:** tick **LaTeX** on a text item and type `\Delta F/F_0 = \frac{F-F_0}{F_0}`, or text with inline maths such as `$\alpha$-tubulin` or `$\ce{Ca^2+}$`. It is typeset with MathJax (loaded on first use), stays editable, and exports as vector outlines.
+- **Icon library:** the **Icons** tab has 776 Health Icons (outline and filled, CC0 public domain): microscopes, cells, viruses, DNA, organs, lab equipment. Icons are vector shapes you can recolour and resize.
 - Rotate anything with the handle (Shift snaps to 15°) or a number field.
 - **Fonts:**
   - Arimo, Tinos and Cousine are built in (metric-compatible with Arial, Times and Courier).
@@ -108,6 +110,7 @@ How it behaves:
 - **SVG plots:** see the printed size of a plot's text and switch its font to the figure font (matplotlib needs `svg.fonttype = 'none'`).
 - **Calibrated scale bars** read from the file metadata, or entered by hand. Units nm, µm, mm, Å or px, an **Auto** round length, horizontal or vertical, text above or below, and an optional background box.
 - Zoom insets with a linked region box.
+- **ROIs:** draw polygon, freehand, rectangle, oval, line, segmented-line or point regions on a panel, or import them from ImageJ / Fiji (a `.roi` file or the ROI Manager's `RoiSet.zip`). Each ROI has a colour, an optional name and fill, and shows its area or length (in µm² / µm when the pixel size is known). ROIs are stored in image pixels, so they follow the panel's crop and size.
 - **Image tools:** all non-destructive and run in WebAssembly.
   - Levels, curves, white balance, colour → transparency.
   - Blur, unsharp mask, despeckle, trim margins.
@@ -126,6 +129,7 @@ How it behaves:
 - **Colour profiles:** FOGRA39, FOGRA29, GRACoL and SWOP are bundled, or load your own `.icc`. Soft proofing is available in the export dialog.
 - **PNG:** RGB, grayscale or transparent.
 - **SVG:** editable, or with text outlined.
+- **EPS:** vector PostScript 3 for journals that still ask for it. Text becomes outlines; JPEGs are embedded unchanged. PostScript has no transparency, so translucent parts (boxes, fills, gradients) are flattened to images at 300 or 600 dpi.
 - 72–2400 dpi.
 - **Copy image** (Ctrl+Shift+C) puts a 300 dpi PNG of the page on the clipboard for slides and chat.
 - **Figure legend:** a draft with one line per panel, the scale bars, the statistics key and the image-processing methods (display ranges, gamma, filters), ready to edit and copy into the manuscript.
@@ -191,5 +195,7 @@ Template example images are regenerated with `python tools/make_samples*.py web/
 Dual-licensed under **MIT OR Apache-2.0**, at your option. See `LICENSE-MIT` and `LICENSE-APACHE`.
 
 The bundled fonts (Arimo, Tinos, Cousine, Noto Sans Math) are under the SIL Open Font License; see `web/public/fonts/OFL-*.txt`.
+
+The icon library is [Health Icons](https://healthicons.org) (CC0 1.0, public domain), rebuilt with `python3 tools/build_icons.py`. LaTeX is typeset with [MathJax](https://www.mathjax.org) (Apache-2.0).
 
 Design research and prior art are summarised in `docs/ANALYSIS.md`. No code from GPL, AGPL or unlicensed projects was used.

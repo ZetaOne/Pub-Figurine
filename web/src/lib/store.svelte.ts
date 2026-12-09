@@ -3,7 +3,7 @@
 import { defaultChannels, onAssetsChanged, registerAsset } from './assets';
 import { commonPrefix, pathOf, setPath, units as groupUnits } from './groups';
 import { readingOrder } from './layout';
-import { defaultScaleBar, newPage, newProject, uid, type AssetMeta, type FileLink, type ImageItem, type Item, type Page, type PlaceholderItem, type Project } from './model';
+import { defaultScaleBar, newPage, newProject, uid, type AssetMeta, type FileLink, type ImageItem, type Item, type Page, type PlaceholderItem, type Project, type RoiKind } from './model';
 import { autosave } from './project';
 import { makeThumbnail } from './thumbs';
 
@@ -27,6 +27,8 @@ class Editor {
   /** Bumped when composites finish so the canvas re-renders. */
   assetVersion = $state(0);
   cropMode = $state(false);
+  /** Drawing ROIs of this kind on this image panel (see RoiDraw.svelte). */
+  roiDraw = $state<{ itemId: string; kind: RoiKind } | null>(null);
   /** On-screen vision check (never exported). */
   view = $state<ViewMode>('normal');
   status = $state('');

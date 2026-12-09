@@ -9,6 +9,7 @@
   import Icon from './components/Icon.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import FolderPanel from './components/FolderPanel.svelte';
+  import IconPanel from './components/IconPanel.svelte';
   import { folder } from './lib/folder.svelte';
   import { addBracket, addColorbar, addShape, newText } from './lib/actions';
   import CommandPalette, { type Command } from './components/CommandPalette.svelte';
@@ -21,6 +22,7 @@
   import { presetById } from './lib/presets';
   import { download, loadProjectZip, safeName, saveProjectZip } from './lib/project';
   import { editor, VIEW_MODES } from './lib/store.svelte';
+  import { watchMath } from './lib/mathState.svelte';
 
   let ready = $state(false);
   let fatal = $state('');
@@ -29,6 +31,7 @@
   let showAbout = $state(false);
   let showShapes = $state(false);
   let showFolder = $state(false);
+  let showIcons = $state(false);
   let showLegend = $state(false);
   let showSnaps = $state(false);
   let showPalette = $state(false);
@@ -69,6 +72,7 @@
       { id: 'colorbar', group: 'Insert', label: 'Colour bar', run: () => addColorbar(oneImage() ? (editor.selected[0] as never) : undefined) },
       { id: 'page', group: 'Insert', label: 'New page', run: () => editor.addPage() },
       { id: 'dup-page', group: 'Insert', label: 'Duplicate this page', run: () => editor.addPage(editor.page) },
+      { id: 'icons', group: 'Insert', label: showIcons ? 'Hide icon library' : 'Icon library', run: () => { showIcons = !showIcons; showFolder = false; } },
       { id: 'folder', group: 'Panels', label: showFolder ? 'Hide linked folder' : 'Linked folder', run: () => (showFolder = !showFolder) },
       { id: 'python', group: 'Panels', label: 'Python scripting', run: () => (showPython = true) },
       { id: 'undo', group: 'Edit', label: 'Undo', keys: 'Ctrl+Z', run: () => editor.undo(), when: () => editor.canUndo },
@@ -121,6 +125,9 @@
   let canvas = $state<Canvas>();
   let fileInput: HTMLInputElement;
   let projectInput: HTMLInputElement;
+
+  // LaTeX text: typeset items whose source changed.
+  $effect(() => watchMath(editor.page.items));
 
   onMount(async () => {
     try {
@@ -195,6 +202,7 @@
     if (mod && e.key.toLowerCase() === 'g') { e.preventDefault(); e.shiftKey ? editor.ungroupSelected() : editor.groupSelected(); return; }
     if (mod && e.key.toLowerCase() === 'a') { e.preventDefault(); editor.select(editor.page.items.filter((i) => !i.hidden).map((i) => i.id)); return; }
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); editor.deleteSelected(); return; }
+    if (e.key === 'Escape' && editor.roiDraw) { editor.roiDraw = null; return; }
     if (e.key === 'Escape') { editor.cropMode ? (editor.cropMode = false) : editor.select([]); return; }
     if (e.key === '0' && mod) { e.preventDefault(); canvas?.zoomToFit(); return; }
     const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
@@ -259,7 +267,7 @@
       <button class="tile" onclick={home} title="Start page: templates and recent figures"><Icon name="pages" size={22} />Home</button>
       <button class="tile" class:on={!editor.selection.length} onclick={() => editor.select([])} title="Page size, panel grid and figure style"><Icon name="grid" size={22} />Layout</button>
       <button class="tile" onclick={() => fileInput.click()} title="PNG, JPEG, TIFF (incl. 16-bit / multichannel / ImageJ / OME), SVG"><Icon name="image" size={22} />Images</button>
-      <button class="tile" class:on={showFolder} onclick={() => (showFolder = !showFolder)} title="Link a folder on this computer: panels follow its files"><Icon name="folder" size={22} />Folder</button>
+      <button class="tile" class:on={showFolder} onclick={() => { showFolder = !showFolder; showIcons = false; }} title="Link a folder on this computer: panels follow its files"><Icon name="folder" size={22} />Folder</button>
       <button class="tile" onclick={addText} title="Add text (supports x^2, H_&#123;2&#125;O)"><Icon name="text" size={22} />Text</button>
       <div class="flywrap">
         <button class="tile" class:on={showShapes} onclick={() => (showShapes = !showShapes)} title="Arrows, lines and shapes"><Icon name="shapes" size={22} />Shapes</button>
@@ -273,12 +281,13 @@
           </div>
         {/if}
       </div>
+      <button class="tile" class:on={showIcons} onclick={() => { showIcons = !showIcons; showFolder = false; }} title="Icon library: 776 public-domain (CC0) science and health icons"><Icon name="icons" size={22} />Icons</button>
       <button class="tile" class:on={showPython} onclick={() => (showPython = !showPython)} title="Python scripting"><Icon name="python" size={22} />Python</button>
       <div class="grow"></div>
       <button class="tile" onclick={() => (showAbout = true)} title="About & help"><Icon name="help" size={22} />Help</button>
     </nav>
 
-    <aside class="left">{#if showFolder}<FolderPanel />{:else}<Sidebar />{/if}</aside>
+    <aside class="left">{#if showFolder}<FolderPanel />{:else if showIcons}<IconPanel onclose={() => (showIcons = false)} />{:else}<Sidebar />{/if}</aside>
     <main>
       <Canvas bind:this={canvas} />
       <div class="toolbar" role="toolbar" aria-label="Insert and arrange">
