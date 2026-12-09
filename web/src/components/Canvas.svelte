@@ -3,7 +3,7 @@
   import { bbox, rotatePoint, snapRect, snapValue, unionBox, type Guide } from '../lib/layout';
   import type { ImageItem, Item, Rect } from '../lib/model';
   import { renderPage } from '../lib/render';
-  import { editor } from '../lib/store.svelte';
+  import { editor, VIEW_MODES } from '../lib/store.svelte';
   import { DRAG_TYPE, folder } from '../lib/folder.svelte';
 
   const PX_PER_MM = 96 / 25.4;
@@ -157,6 +157,7 @@
       marquee = r;
       const hit = page.items
         .filter((i) => {
+          if (i.hidden) return false;
           const b = bbox(i);
           return b.x < r.x + r.w && b.x + b.w > r.x && b.y < r.y + r.h && b.y + b.h > r.y;
         })
@@ -319,14 +320,14 @@
   function placeholderAt(p: { x: number; y: number }) {
     for (let i = page.items.length - 1; i >= 0; i--) {
       const it = page.items[i];
-      if (it.type === 'placeholder' && p.x >= it.x && p.x <= it.x + it.w && p.y >= it.y && p.y <= it.y + it.h) return it.id;
+      if (it.type === 'placeholder' && !it.hidden && p.x >= it.x && p.x <= it.x + it.w && p.y >= it.y && p.y <= it.y + it.h) return it.id;
     }
     return null;
   }
   function imageAt(p: { x: number; y: number }) {
     for (let i = page.items.length - 1; i >= 0; i--) {
       const it = page.items[i];
-      if (it.type === 'image' && p.x >= it.x && p.x <= it.x + it.w && p.y >= it.y && p.y <= it.y + it.h) return it;
+      if (it.type === 'image' && !it.hidden && p.x >= it.x && p.x <= it.x + it.w && p.y >= it.y && p.y <= it.y + it.h) return it;
     }
     return undefined;
   }
@@ -378,6 +379,14 @@
   }
 </script>
 
+<!-- Colour-vision simulation (Machado et al. 2009, severity 1, linear RGB) and luminance grayscale. -->
+<svg class="defs" aria-hidden="true" width="0" height="0">
+  <filter id="pf-view-protan" color-interpolation-filters="linearRGB"><feColorMatrix type="matrix" values="0.152286 1.052583 -0.204868 0 0  0.114503 0.786281 0.099216 0 0  -0.003882 -0.048116 1.051998 0 0  0 0 0 1 0" /></filter>
+  <filter id="pf-view-deutan" color-interpolation-filters="linearRGB"><feColorMatrix type="matrix" values="0.367322 0.860646 -0.227968 0 0  0.280085 0.672501 0.047413 0 0  -0.011820 0.042940 0.968881 0 0  0 0 0 1 0" /></filter>
+  <filter id="pf-view-tritan" color-interpolation-filters="linearRGB"><feColorMatrix type="matrix" values="1.255528 -0.076749 -0.178779 0 0  -0.078411 0.930809 0.147602 0 0  0.004733 0.691367 0.303900 0 0  0 0 0 1 0" /></filter>
+  <filter id="pf-view-gray" color-interpolation-filters="linearRGB"><feColorMatrix type="matrix" values="0.2126 0.7152 0.0722 0 0  0.2126 0.7152 0.0722 0 0  0.2126 0.7152 0.0722 0 0  0 0 0 1 0" /></filter>
+</svg>
+
 <div
   class="viewport"
   bind:this={viewport}
@@ -388,9 +397,13 @@
   role="application"
   aria-label="Figure canvas"
 >
+  {#if editor.view !== 'normal'}
+    {@const v = VIEW_MODES.find((m) => m[0] === editor.view)}
+    <div class="viewnote" role="status">Previewing <b>{v?.[1]}</b>{v?.[2] ? ` — ${v[2]}` : ''} · not exported <button onclick={() => (editor.view = 'normal')}>Back to normal</button></div>
+  {/if}
   <div class="stage">
     <div class="paper" style:width="{page.widthMm * scale}px" style:height="{page.heightMm * scale}px">
-      <div class="render" bind:this={host}></div>
+      <div class="render" bind:this={host} style:filter={editor.view === 'normal' ? null : editor.view === 'blur' ? `blur(${Math.max(1.5, 0.9 * scale)}px)` : `url(#pf-view-${editor.view})`}></div>
       <svg
         bind:this={svgEl}
         class="overlay"
@@ -403,7 +416,7 @@
         role="presentation"
       >
         <rect class="bg" x="-1000" y="-1000" width="3000" height="3000" onpointerdown={onBackgroundDown} role="presentation" />
-        {#each page.items as it (it.id)}
+        {#each page.items.filter((i) => !i.hidden) as it (it.id)}
           {@const b = bbox(it)}
           {#if it.type === 'line' || it.type === 'arrow'}
             <line
@@ -527,6 +540,34 @@
     box-shadow: 0 1px 3px rgba(22, 26, 43, 0.12), 0 18px 48px rgba(52, 40, 120, 0.14);
     border-radius: 3px;
     background: white;
+  }
+  .defs {
+    position: absolute;
+    width: 0;
+    height: 0;
+  }
+  .viewnote {
+    position: sticky;
+    top: 62px;
+    margin: 0 auto;
+    width: max-content;
+    z-index: 5;
+    background: #16193a;
+    color: #fff;
+    font-size: 12px;
+    padding: 6px 8px 6px 14px;
+    border-radius: 16px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .viewnote button {
+    border: none;
+    color: #16193a;
+    background: #fff;
+    border-radius: 12px;
+    padding: 3px 10px;
+    font-size: 11.5px;
   }
   .render,
   .overlay {

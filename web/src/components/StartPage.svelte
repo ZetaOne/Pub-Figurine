@@ -7,6 +7,7 @@
   import { editor } from '../lib/store.svelte';
   import { CATEGORIES, sampleUrl, TEMPLATES, templatePreview, templateProject, type Template } from '../lib/templates';
   import Icon from './Icon.svelte';
+  import { deleteMine, listMine, minePreview, projectFromMine, type MyTemplate } from '../lib/myTemplates';
 
   let { onopen, onopenfile, hasCurrent }: { onopen: () => void; onopenfile: () => void; hasCurrent: boolean } = $props();
 
@@ -14,6 +15,21 @@
   let busy = $state('');
   let blankPreset = $state('nature-double');
   let filter = $state('All');
+  let mine = $state.raw<MyTemplate[]>(listMine());
+  const minePreviews = $derived(new Map(mine.map((t) => [t.id, minePreview(t)])));
+
+  function useMine(t: MyTemplate) {
+    clearAssets();
+    editor.load(projectFromMine(t));
+    editor.flash(`“${t.name}” opened — drop images onto the panels`);
+    onopen();
+  }
+
+  function removeMine(t: MyTemplate) {
+    if (!confirm(`Delete your template “${t.name}”?`)) return;
+    deleteMine(t.id);
+    mine = listMine();
+  }
 
   const previews = TEMPLATES.map((t) => templatePreview(t));
   const TAGS = ['All', ...CATEGORIES.filter((c) => TEMPLATES.some((t) => t.category === c))];
@@ -130,6 +146,29 @@
               </div>
               <button class="rdel" title="Remove from this browser" aria-label="Remove {r.name}" onclick={() => removeR(r)}><Icon name="trash" size={14} /></button>
             </div>
+          {/each}
+        </div>
+      </section>
+    {/if}
+
+    {#if mine.length}
+      <section>
+        <h2>My templates</h2>
+        <div class="grid">
+          {#each mine as t (t.id)}
+            <article class="card">
+              <button class="preview" onclick={() => useMine(t)} title="Use this layout">
+                <div class="paper" style:aspect-ratio="{t.page.widthMm} / {t.page.heightMm}" style:width="min(100%, {(186 * t.page.widthMm) / t.page.heightMm}px)">{@html minePreviews.get(t.id)}</div>
+              </button>
+              <div class="info">
+                <h3>{t.name}</h3>
+                <p>{+t.page.widthMm.toFixed(1)} × {+t.page.heightMm.toFixed(1)} mm · {t.page.items.filter((i) => i.type === 'placeholder').length} panels · saved {ago(t.saved)}</p>
+                <div class="btns">
+                  <button class="primary" onclick={() => useMine(t)}>Use layout</button>
+                  <button onclick={() => removeMine(t)}>Delete</button>
+                </div>
+              </div>
+            </article>
           {/each}
         </div>
       </section>

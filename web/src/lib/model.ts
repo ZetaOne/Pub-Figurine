@@ -34,10 +34,21 @@ export interface Rect {
   h: number;
 }
 
+export type ScaleUnit = 'nm' | 'µm' | 'mm' | 'Å' | 'px';
+export const UNIT_UM: Record<ScaleUnit, number> = { nm: 1e-3, 'µm': 1, mm: 1000, 'Å': 1e-4, px: 1 };
+
 export interface ScaleBar {
   enabled: boolean;
-  /** Bar length in micrometres. */
+  /** Bar length in micrometres (for unit 'px': in pixels). */
   lengthUm: number;
+  /** Unit shown in the label; 'px' needs no calibration. Default µm. */
+  unit?: ScaleUnit;
+  /** Vertical bar (e.g. a z or intensity calibration on kymographs). */
+  vertical?: boolean;
+  /** Label below (or, for vertical bars, left of) the bar instead of above. */
+  textBelow?: boolean;
+  /** Box behind bar and label for legibility on busy images. */
+  box?: { color: string; opacity: number };
   position: 'br' | 'bl' | 'tr' | 'tl';
   color: string;
   thicknessMm: number;
@@ -75,6 +86,8 @@ interface Base {
   locked?: boolean;
   /** Clockwise rotation in degrees about the item's centre. */
   rotation?: number;
+  /** Hidden items are neither shown nor exported. */
+  hidden?: boolean;
 }
 
 export interface ImageItem extends Base {
@@ -132,7 +145,14 @@ export interface ShapeItem extends Base {
   strokePt: number;
   fill: string; // 'none' allowed
   dashed: boolean;
+  /** Arrow heads (arrows/lines): end defaults to 'filled' for arrows, 'none' for lines. */
+  head?: ArrowHead;
+  tail?: ArrowHead;
+  /** Head size multiplier (1 = default). */
+  headScale?: number;
 }
+
+export type ArrowHead = 'none' | 'filled' | 'open' | 'stealth' | 'bar' | 'dot';
 
 export type Item = ImageItem | PlaceholderItem | TextItem | ShapeItem;
 export type Labelled = ImageItem | PlaceholderItem;

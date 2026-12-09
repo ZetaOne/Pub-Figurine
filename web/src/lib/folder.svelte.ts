@@ -10,7 +10,7 @@
 import { processedDims } from './adjust';
 import { defaultChannels, getAsset, registerAsset } from './assets';
 import { IMAGE_RE, labelLetter, lettersIn, resolveLink, type FileEntry } from './folderMatch';
-import { computeLabels } from './layout';
+import { computeLabels, coverCrop } from './layout';
 import type { AssetMeta, FileLink, ImageItem, Item, Page, PlaceholderItem } from './model';
 import { editor } from './store.svelte';
 
@@ -121,15 +121,7 @@ function swapAsset(it: ImageItem, meta: AssetMeta) {
     const sx = nw / ow, sy = nh / oh;
     c = { x: it.crop.x * sx, y: it.crop.y * sy, w: it.crop.w * sx, h: it.crop.h * sy };
   }
-  const target = it.w / it.h;
-  if (c.w / c.h > target) {
-    const w = c.h * target;
-    c = { ...c, x: c.x + (c.w - w) / 2, w };
-  } else {
-    const h = c.w / target;
-    c = { ...c, y: c.y + (c.h - h) / 2, h };
-  }
-  it.crop = c;
+  it.crop = coverCrop(c, it.w, it.h);
   if (meta.kind === 'stack') {
     if (it.channels?.channels.length !== meta.stack?.channels) it.channels = defaultChannels(meta);
   } else it.channels = undefined;

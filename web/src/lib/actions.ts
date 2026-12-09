@@ -2,7 +2,7 @@
 
 import { getAsset, sourceSize } from './assets';
 import { ensureFont, noteRecent } from './fonts.svelte';
-import { arrangeInGrid, gridCells, makePlaceholders, readingOrder, unionBox, type GridSpec } from './layout';
+import { arrangeInGrid, gridCells, makePlaceholders, readingOrder, unionBox, type GridSpec, layoutCells, type LayoutArea } from './layout';
 import { PT_TO_MM, uid, type ImageItem, type Item, type PlaceholderItem, type TextItem } from './model';
 import { presetById } from './presets';
 import { measureText } from './render';
@@ -67,9 +67,10 @@ export function applyPreset(id: string) {
   editor.commit();
 }
 
-export function createGrid(g: GridSpec, fitHeight: boolean, replace: boolean) {
+export function createGrid(g: GridSpec, fitHeight: boolean, replace: boolean, layout?: LayoutArea[]) {
   const pg = editor.page;
-  const { cells, height } = gridCells(pg.widthMm, g);
+  const { cells: plain, height } = gridCells(pg.widthMm, g);
+  const cells = layout ? layoutCells(pg.widthMm, g, layout) : plain;
   if (replace) pg.items = pg.items.filter((i) => i.type !== 'placeholder');
   const holders = makePlaceholders(cells);
   pg.items.push(...holders);

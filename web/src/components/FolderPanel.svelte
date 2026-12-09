@@ -1,6 +1,7 @@
 <script lang="ts">
   import { DRAG_TYPE, folder, liveSupported, type DirNode, type Entry } from '../lib/folder.svelte';
   import { editor } from '../lib/store.svelte';
+  import { downloadLayout } from '../lib/exporter';
   import Icon from './Icon.svelte';
 
   let uploadInput: HTMLInputElement;
@@ -101,6 +102,7 @@
           <button onclick={() => folder.fillByLetter(current)}>Fill from “{current || folder.name}”</button>
           <button class="ghost" onclick={() => folder.stopLetterFill()}>Stop</button>
         </div>
+        <button class="ghost" title="Panel sizes in mm and inches: save each plot at its final size from Python or R" onclick={() => downloadLayout(editor.project, editor.pageIndex)}>Panel sizes for scripts (JSON)</button>
       {:else}
         <p class="note">Puts <code>a.png</code>, <code>panel_b.tif</code>, <code>fig1c.svg</code>… into panels (a), (b), (c) of this page. Click a folder below to choose it.</p>
         <button onclick={() => folder.fillByLetter(current)}>Fill from “{current || folder.name}”</button>

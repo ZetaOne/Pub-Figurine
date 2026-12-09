@@ -72,12 +72,17 @@
     {#if !editor.page.items.length}<p class="empty">Nothing here yet — add images or create a panel grid.</p>{/if}
     <div class="layers">
       {#each [...editor.page.items].reverse() as it (it.id)}
-        <button class="layer" class:on={sel.has(it.id)} onclick={(e) => pick(e, it.id)} title={layerName(it)}>
-          <Icon name={ICON[it.type]} size={15} />
-          <span>{layerName(it)}</span>
-          {#if it.type === 'image' && it.link}<span class="linked" title="Follows {it.link.path} in the linked folder"><Icon name="link" size={13} /></span>{/if}
-          {#if it.locked}<Icon name="lock" size={13} />{/if}
-        </button>
+        <div class="lrow" class:hid={it.hidden}>
+          <button class="layer" class:on={sel.has(it.id)} onclick={(e) => pick(e, it.id)} title={layerName(it)}>
+            <Icon name={ICON[it.type]} size={15} />
+            <span>{layerName(it)}</span>
+            {#if it.type === 'image' && it.link}<i class="linked" title="Follows {it.link.path} in the linked folder"><Icon name="link" size={13} /></i>{/if}
+            {#if it.locked}<Icon name="lock" size={13} />{/if}
+          </button>
+          <button class="eye" title={it.hidden ? 'Show (hidden items are not exported)' : 'Hide'} aria-label={it.hidden ? 'Show layer' : 'Hide layer'} onclick={() => { it.hidden = !it.hidden || undefined; if (it.hidden) editor.selection = editor.selection.filter((x) => x !== it.id); editor.commit(); }}>
+            <Icon name={it.hidden ? 'eye-off' : 'eye'} size={14} />
+          </button>
+        </div>
       {/each}
     </div>
   </section>
@@ -104,7 +109,33 @@
   .linked {
     color: var(--accent);
     display: inline-flex;
-    margin-left: auto;
+    font-style: normal;
+  }
+  .lrow {
+    display: flex;
+    align-items: center;
+  }
+  .lrow .layer {
+    flex: 1;
+    min-width: 0;
+  }
+  .eye {
+    border: none;
+    background: transparent;
+    padding: 4px 6px;
+    color: #b4b6c4;
+    opacity: 0;
+    display: inline-flex;
+  }
+  .lrow:hover .eye,
+  .lrow.hid .eye {
+    opacity: 1;
+  }
+  .lrow.hid .eye {
+    color: var(--accent);
+  }
+  .lrow.hid .layer {
+    opacity: 0.5;
   }
   .side {
     padding: 6px 0;

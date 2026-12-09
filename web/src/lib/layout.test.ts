@@ -85,3 +85,41 @@ describe('outlined SVG units', async () => {
     expect(out).toContain('viewBox="0 0 691.65 379.84"');
   });
 });
+
+import { layoutCells, parseLayout } from './layout';
+describe('layout strings', () => {
+  it('parses merged areas', () => {
+    const l = parseLayout('AAB/CCD');
+    if ('error' in l) throw new Error(l.error);
+    expect(l.rows).toBe(2);
+    expect(l.cols).toBe(3);
+    expect(l.areas.map((a) => [a.key, a.r, a.c, a.rs, a.cs])).toEqual([['A', 0, 0, 1, 2], ['B', 0, 2, 1, 1], ['C', 1, 0, 1, 2], ['D', 1, 2, 1, 1]]);
+    const cells = layoutCells(100, { rows: 2, cols: 3, gutterMm: 2, marginMm: 1, labelSpaceMm: 0, aspect: 1 }, l.areas);
+    expect(cells[0].w).toBeCloseTo(cells[1].w * 2 + 2);
+    const tall = parseLayout('AB\nAC');
+    if ('error' in tall) throw new Error(tall.error);
+    expect(tall.areas[0]).toMatchObject({ key: 'A', rs: 2, cs: 1 });
+  });
+  it('rejects bad layouts', () => {
+    expect(parseLayout('AB/BA')).toHaveProperty('error');
+    expect(parseLayout('AAB/CD')).toHaveProperty('error');
+    expect(parseLayout('A.B/CCC')).not.toHaveProperty('error');
+  });
+});
+
+import { preflight } from './preflight';
+describe('preflight extras', () => {
+  it('flags near-misaligned panels and hairlines', () => {
+    const p = newProject();
+    const pg = p.pages[0];
+    pg.items = [
+      { id: 'p1', type: 'placeholder', x: 2, y: 5, w: 50, h: 40, label: { enabled: true, text: '' } },
+      { id: 'p2', type: 'placeholder', x: 60, y: 5.6, w: 50, h: 40, label: { enabled: true, text: '' } },
+      { id: 'p3', type: 'placeholder', x: 120, y: 5, w: 50, h: 40, label: { enabled: true, text: '' } },
+      { id: 's1', type: 'line', x: 1, y: 1, w: 10, h: 0, stroke: '#000', strokePt: 0.1, fill: 'none', dashed: false },
+    ];
+    const msgs = preflight(p).map((i) => i.message);
+    expect(msgs.filter((m) => m.includes('tops differ')).length).toBe(2);
+    expect(msgs.some((m) => m.includes('0.1 pt'))).toBe(true);
+  });
+});

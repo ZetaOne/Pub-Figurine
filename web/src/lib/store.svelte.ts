@@ -8,6 +8,16 @@ import { makeThumbnail } from './thumbs';
 
 const MAX_HISTORY = 200;
 
+export type ViewMode = 'normal' | 'protan' | 'deutan' | 'tritan' | 'gray' | 'blur';
+export const VIEW_MODES: [ViewMode, string, string][] = [
+  ['normal', 'Normal view', ''],
+  ['deutan', 'Deuteranopia', 'green-blind, ~5% of men'],
+  ['protan', 'Protanopia', 'red-blind, ~1% of men'],
+  ['tritan', 'Tritanopia', 'blue-blind, rare'],
+  ['gray', 'Grayscale', 'black-and-white print'],
+  ['blur', 'Blurred', 'squint test: does the main result still stand out?'],
+];
+
 class Editor {
   project = $state<Project>(newProject());
   pageIndex = $state(0);
@@ -16,6 +26,8 @@ class Editor {
   /** Bumped when composites finish so the canvas re-renders. */
   assetVersion = $state(0);
   cropMode = $state(false);
+  /** On-screen vision check (never exported). */
+  view = $state<ViewMode>('normal');
   status = $state('');
   busy = $state('');
   saveState = $state<'saved' | 'saving' | 'dirty'>('saved');

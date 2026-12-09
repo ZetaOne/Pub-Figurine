@@ -50,7 +50,7 @@ export function readingOrder<T extends Rect>(items: T[]): T[] {
 /** Map item id → label text for every labelled panel on a page. Insets are skipped. */
 export function computeLabels(page: Page, format: LabelFormat): Map<string, string> {
   const panels = page.items.filter(
-    (it): it is Labelled => isLabelled(it) && it.label.enabled && !(it.type === 'image' && it.insetOf),
+    (it): it is Labelled => isLabelled(it) && !it.hidden && it.label.enabled && !(it.type === 'image' && it.insetOf),
   );
   const out = new Map<string, string>();
   let n = 0;
@@ -192,6 +192,17 @@ export function matchSize(items: Item[], dim: 'w' | 'h' | 'both') {
   }
 }
 
+/** Shrink a crop around its centre to the aspect of a w×h box (cover fit, no stretching). */
+export function coverCrop(c: Rect, w: number, h: number): Rect {
+  const target = w / h;
+  if (c.w / c.h > target) {
+    const nw = c.h * target;
+    return { ...c, x: c.x + (c.w - nw) / 2, w: nw };
+  }
+  const nh = c.w / target;
+  return { ...c, y: c.y + (c.h - nh) / 2, h: nh };
+}
+
 // ---------- grids ----------
 
 export interface GridSpec {
@@ -221,6 +232,64 @@ export function gridCells(pageWidth: number, g: GridSpec): { cells: Rect[]; heig
       });
   const height = 2 * g.marginMm + g.rows * (ch + g.labelSpaceMm) + (g.rows - 1) * g.gutterMm;
   return { cells, height };
+}
+
+export interface LayoutArea {
+  key: string;
+  r: number;
+  c: number;
+  rs: number;
+  cs: number;
+}
+
+/**
+ * patchwork-style layout string: one row per line (or '/'), one character per cell,
+ * repeated characters merge cells, '.' or '#' leaves a cell empty. E.g. "AAB/CCD".
+ */
+export function parseLayout(src: string): { rows: number; cols: number; areas: LayoutArea[] } | { error: string } {
+  const rows = src.split(/[\n/;|]+/).map((r) => r.replace(/\s+/g, '')).filter(Boolean);
+  if (!rows.length) return { error: 'Type one row per line or separate rows with /' };
+  const cols = rows[0].length;
+  if (rows.some((r) => [...r].length !== cols)) return { error: 'Every row needs the same number of cells' };
+  if (rows.length > 20 || cols > 20) return { error: 'At most 20 × 20 cells' };
+  const seen = new Map<string, { r0: number; r1: number; c0: number; c1: number; n: number }>();
+  const order: string[] = [];
+  rows.forEach((row, r) =>
+    [...row].forEach((ch, c) => {
+      if (ch === '.' || ch === '#') return;
+      const a = seen.get(ch);
+      if (!a) {
+        seen.set(ch, { r0: r, r1: r, c0: c, c1: c, n: 1 });
+        order.push(ch);
+      } else {
+        a.r0 = Math.min(a.r0, r); a.r1 = Math.max(a.r1, r);
+        a.c0 = Math.min(a.c0, c); a.c1 = Math.max(a.c1, c);
+        a.n++;
+      }
+    }),
+  );
+  const areas: LayoutArea[] = [];
+  for (const k of order) {
+    const a = seen.get(k)!;
+    const rs = a.r1 - a.r0 + 1, cs = a.c1 - a.c0 + 1;
+    if (rs * cs !== a.n) return { error: `“${k}” must cover a rectangle of cells` };
+    areas.push({ key: k, r: a.r0, c: a.c0, rs, cs });
+  }
+  if (!areas.length) return { error: 'No panels in the layout' };
+  return { rows: rows.length, cols, areas };
+}
+
+/** Panel rectangles for a parsed layout, using the grid's gaps, margin, label space and cell aspect. */
+export function layoutCells(pageWidth: number, g: GridSpec, areas: LayoutArea[]): Rect[] {
+  const usable = pageWidth - 2 * g.marginMm - (g.cols - 1) * g.gutterMm;
+  const cw = usable / g.cols;
+  const ch = cw / g.aspect;
+  return areas.map((a) => ({
+    x: g.marginMm + a.c * (cw + g.gutterMm),
+    y: g.marginMm + g.labelSpaceMm + a.r * (ch + g.gutterMm + g.labelSpaceMm),
+    w: a.cs * cw + (a.cs - 1) * g.gutterMm,
+    h: a.rs * ch + (a.rs - 1) * (g.gutterMm + g.labelSpaceMm),
+  }));
 }
 
 export function makePlaceholders(cells: Rect[]): PlaceholderItem[] {

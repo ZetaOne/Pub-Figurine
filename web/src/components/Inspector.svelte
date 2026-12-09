@@ -4,11 +4,14 @@
   } from '../lib/actions';
   import { getAsset } from '../lib/assets';
   import FontPicker from './FontPicker.svelte';
-  import { align, distribute, matchSize, type GridSpec } from '../lib/layout';
-  import { PT_TO_MM, type ImageItem, type LabelFormat } from '../lib/model';
+  import ColorField from './ColorField.svelte';
+  import { canPaste, clip, copyStyle, pasteHeight, pasteSize, pasteStyle, pasteWidth, swapItems } from '../lib/styleClip.svelte';
+  import { align, distribute, matchSize, parseLayout, type GridSpec } from '../lib/layout';
+  import { PT_TO_MM, UNIT_UM, type ArrowHead, type ImageItem, type LabelFormat, type ScaleUnit } from '../lib/model';
   import { effectiveDpi } from '../lib/preflight';
   import { PRESET_GROUPS, PRESETS } from '../lib/presets';
-  import { umPerPxOf } from '../lib/render';
+  import { saveAsTemplate } from '../lib/myTemplates';
+  import { niceScaleLength, umPerPxOf } from '../lib/render';
   import { editor } from '../lib/store.svelte';
   import AdjustEditor from './AdjustEditor.svelte';
   import ChannelEditor from './ChannelEditor.svelte';
@@ -21,6 +24,14 @@
 
   let grid = $state<GridSpec>({ rows: 2, cols: 3, gutterMm: 3, marginMm: 1, labelSpaceMm: 4, aspect: 4 / 3 });
   let gridFit = $state(true);
+  let layoutText = $state('');
+  const layout = $derived(layoutText.trim() ? parseLayout(layoutText) : null);
+  $effect(() => {
+    if (layout && !('error' in layout)) {
+      grid.rows = layout.rows;
+      grid.cols = layout.cols;
+    }
+  });
   let gridReplace = $state(true);
   let arrangeCols = $state(3);
   let arrangeGutter = $state(3);
@@ -49,6 +60,15 @@
     commit();
   }
 
+  const UNITS: ScaleUnit[] = ['nm', 'µm', 'mm', 'Å', 'px'];
+  const HEADS: [ArrowHead, string][] = [['none', 'None'], ['filled', 'Triangle'], ['stealth', 'Stealth'], ['open', 'Open V'], ['bar', 'Bar ⊢'], ['dot', 'Dot']];
+
+  function setUnit(it: ImageItem, u: ScaleUnit) {
+    it.scaleBar.unit = u;
+    it.scaleBar.lengthUm = niceScaleLength(it, editor.project) ?? (u === 'px' ? 100 : 10 * UNIT_UM[u]);
+    commit();
+  }
+
   function setLabelSpace() {
     grid.labelSpaceMm = st.labelPosition === 'outside' ? +(st.labelSizePt * PT_TO_MM + 1.5).toFixed(1) : 0;
   }
@@ -74,10 +94,16 @@
         <NumField label="H" unit="mm" bind:value={page.heightMm} min={10} />
       </div>
       <div class="grid2">
-        <label class="field">Background <input type="color" bind:value={page.background} onchange={commit} /></label>
+        <div class="field">Background <ColorField bind:value={page.background} onchange={commit} /></div>
         <button onclick={() => fitPageHeight()}>Fit height to content</button>
       </div>
       <p class="note">Journal sizes change — always check the current author guidelines.</p>
+      <button class="small" title="Keep this page's panels, text, shapes and style (without images) on the start page" onclick={() => {
+        const name = prompt('Template name', editor.project.name || page.name)?.trim();
+        if (!name) return;
+        saveAsTemplate($state.snapshot(editor.project) as typeof editor.project, $state.snapshot(page) as typeof page, name);
+        editor.flash(`Saved “${name}” — it is under My templates on the start page`);
+      }}>Save layout as my template</button>
     </section>
 
     <section>
@@ -92,9 +118,18 @@
         <NumField label="Margin" unit="mm" bind:value={grid.marginMm} min={0} />
         <NumField label="Label" unit="mm" bind:value={grid.labelSpaceMm} min={0} title="Space above each row for outside labels" />
       </div>
+      <label class="field" title="One row per line or separated by /; repeat a letter to merge cells; . leaves a gap"
+        >Layout (optional)
+        <input class="mono" placeholder="e.g. AAB/CCD or AB/AC" bind:value={layoutText} />
+      </label>
+      {#if layout && 'error' in layout}<p class="err">{layout.error}</p>{/if}
       <label class="check"><input type="checkbox" bind:checked={gridFit} /> Set page height to fit</label>
       <label class="check"><input type="checkbox" bind:checked={gridReplace} /> Replace existing placeholders</label>
-      <button class="primary" onclick={() => createGrid(grid, gridFit, gridReplace)}>Create {grid.rows}×{grid.cols} panels</button>
+      {#if layout && !('error' in layout)}
+        <button class="primary" onclick={() => createGrid(grid, gridFit, gridReplace, layout.areas)}>Create {layout.areas.length} panels ({grid.rows}×{grid.cols} cells)</button>
+      {:else}
+        <button class="primary" disabled={!!layout} onclick={() => createGrid(grid, gridFit, gridReplace)}>Create {grid.rows}×{grid.cols} panels</button>
+      {/if}
       <p class="note">Then drop images onto the placeholders (or select placeholders and use Add images). Select several placeholders → Merge to span cells.</p>
     </section>
 
@@ -124,8 +159,8 @@
         <label class="check"><input type="checkbox" bind:checked={st.labelBold} onchange={commit} /> Bold</label>
       </div>
       <div class="grid2">
-        <label class="field">Colour <input type="color" bind:value={st.labelColor} onchange={commit} /></label>
-        <label class="field">Inside colour <input type="color" bind:value={st.labelInsideColor} onchange={commit} /></label>
+        <div class="field">Colour <ColorField bind:value={st.labelColor} onchange={commit} /></div>
+        <div class="field">Inside colour <ColorField bind:value={st.labelInsideColor} onchange={commit} /></div>
       </div>
       <div class="grid2">
         <NumField label="Offset X" unit="mm" bind:value={st.labelOffsetMm.x} step={0.1} />
@@ -156,6 +191,11 @@
         </div>
       {/if}
       <label class="check"><input type="checkbox" bind:checked={one.locked} onchange={commit} /> Lock position</label>
+      <div class="btns">
+        {#if one.type !== 'placeholder'}<button class="small" title="Copy this item's look: border, scale bar, channels and adjustments / font, size and colour / stroke and arrowheads (Ctrl+Alt+C)" onclick={() => copyStyle(one)}>Copy style</button>{/if}
+        {#if canPaste([one])}<button class="small" title="Ctrl+Alt+V" onclick={() => pasteStyle([one])}>Paste style</button>{/if}
+        {#if clip.value}<button class="small" title="Use the copied item's width and height" onclick={() => pasteSize([one])}>Paste size</button>{/if}
+      </div>
     </section>
 
     {#if one.type === 'image' || one.type === 'placeholder'}
@@ -206,7 +246,7 @@
           <label class="check"><input type="checkbox" bind:checked={one.border.show} onchange={commit} /> Border</label>
           {#if one.border.show}
             <div class="grid2">
-              <input type="color" bind:value={one.border.color} onchange={commit} />
+              <ColorField bind:value={one.border.color} onchange={commit} />
               <NumField unit="pt" bind:value={one.border.widthPt} min={0.1} step={0.25} />
             </div>
           {/if}
@@ -221,7 +261,7 @@
             <h3>Inset box on parent</h3>
             <label class="check"><input type="checkbox" bind:checked={one.insetBox.show} onchange={commit} /> Show region box</label>
             <div class="grid2">
-              <input type="color" bind:value={one.insetBox.color} onchange={commit} />
+              <ColorField bind:value={one.insetBox.color} onchange={commit} />
               <NumField unit="pt" bind:value={one.insetBox.widthPt} min={0.1} step={0.25} />
             </div>
             <p class="note">Select the inset and use Crop / pan to move the region.</p>
@@ -240,10 +280,17 @@
               </span>
             </label>
             {#if !umPerPxOf(one, editor.project)}<p class="note">No calibration in the file — enter the pixel size from your microscope.</p>{/if}
-            <label class="check"><input type="checkbox" bind:checked={one.scaleBar.enabled} onchange={commit} /> Show scale bar</label>
+            <label class="check"><input type="checkbox" bind:checked={one.scaleBar.enabled} onchange={() => { if (one.scaleBar.enabled && (one.scaleBar.unit ?? 'µm') === 'µm' && one.scaleBar.lengthUm === 10) one.scaleBar.lengthUm = niceScaleLength(one, editor.project) ?? 10; commit(); }} /> Show scale bar</label>
             {#if one.scaleBar.enabled}
+              {@const unit = one.scaleBar.unit ?? 'µm'}
+              <div class="lenrow">
+                <NumField label="Length" value={+(one.scaleBar.lengthUm / UNIT_UM[unit]).toPrecision(6)} min={0.0001} step={1} digits={4} onset={(v) => (one.scaleBar.lengthUm = v * UNIT_UM[unit])} />
+                <select class="unitsel" title="Unit" value={unit} onchange={(e) => setUnit(one, e.currentTarget.value as ScaleUnit)}>
+                  {#each UNITS as u (u)}<option value={u}>{u === 'px' ? 'px (no calibration)' : u}</option>{/each}
+                </select>
+                <button class="mini" title="Pick a round length about a fifth of the panel" onclick={() => { const v = niceScaleLength(one, editor.project); if (v) { one.scaleBar.lengthUm = v; commit(); } }}>Auto</button>
+              </div>
               <div class="grid2">
-                <NumField label="Length" unit="µm" bind:value={one.scaleBar.lengthUm} min={0.001} step={1} digits={3} />
                 <NumField label="Thick" unit="mm" bind:value={one.scaleBar.thicknessMm} min={0.1} step={0.1} />
                 <NumField label="Margin" unit="mm" bind:value={one.scaleBar.marginMm} min={0} step={0.2} />
                 <label class="field"
@@ -253,15 +300,31 @@
                     <option value="tr">Top right</option><option value="tl">Top left</option>
                   </select>
                 </label>
+                <label class="field"
+                  >Direction
+                  <select value={one.scaleBar.vertical ? 'v' : 'h'} onchange={(e) => { one.scaleBar.vertical = e.currentTarget.value === 'v' || undefined; commit(); }}>
+                    <option value="h">Horizontal</option><option value="v">Vertical</option>
+                  </select>
+                </label>
               </div>
               <div class="grid2">
-                <label class="field">Colour <input type="color" bind:value={one.scaleBar.color} onchange={commit} /></label>
+                <div class="field">Colour <ColorField bind:value={one.scaleBar.color} onchange={commit} /></div>
                 <label class="check"><input type="checkbox" bind:checked={one.scaleBar.showText} onchange={commit} /> Text</label>
               </div>
               {#if one.scaleBar.showText}
                 <div class="grid2">
                   <NumField label="Size" unit="pt" bind:value={one.scaleBar.fontPt} min={3} step={0.5} />
                   <input placeholder="auto (e.g. 10 µm)" bind:value={one.scaleBar.text} onchange={commit} />
+                </div>
+                {#if !one.scaleBar.vertical}
+                  <label class="check"><input type="checkbox" checked={!!one.scaleBar.textBelow} onchange={(e) => { one.scaleBar.textBelow = e.currentTarget.checked || undefined; commit(); }} /> Text below the bar</label>
+                {/if}
+              {/if}
+              <label class="check"><input type="checkbox" checked={!!one.scaleBar.box} onchange={(e) => { one.scaleBar.box = e.currentTarget.checked ? { color: one.scaleBar.color.toLowerCase() === '#ffffff' ? '#000000' : '#ffffff', opacity: 0.6 } : undefined; commit(); }} /> Background box</label>
+              {#if one.scaleBar.box}
+                <div class="grid2">
+                  <ColorField bind:value={one.scaleBar.box.color} onchange={commit} />
+                  <NumField label="Opacity" bind:value={one.scaleBar.box.opacity} min={0} max={1} step={0.1} />
                 </div>
               {/if}
               <button class="small" onclick={() => {
@@ -308,7 +371,7 @@
         <p class="note">Superscript: <code>µm^2</code>, <code>Ca^&#123;2+&#125;</code> · subscript: <code>H_&#123;2&#125;O</code> · literal: <code>\^</code></p>
         <div class="grid2">
           <NumField label="Size" unit="pt" bind:value={one.sizePt} min={1} step={0.5} onset={(v) => { one.sizePt = v; fitText(one); }} />
-          <input type="color" bind:value={one.color} onchange={commit} />
+          <ColorField bind:value={one.color} onchange={commit} />
         </div>
         <div class="btns">
           <label class="check"><input type="checkbox" bind:checked={one.bold} onchange={() => { fitText(one); commit(); }} /> Bold</label>
@@ -329,16 +392,34 @@
       <section>
         <h3>Stroke & fill</h3>
         <div class="grid2">
-          <label class="field">Stroke <input type="color" bind:value={one.stroke} onchange={commit} /></label>
+          <div class="field">Stroke <ColorField bind:value={one.stroke} onchange={commit} /></div>
           <NumField label="Width" unit="pt" bind:value={one.strokePt} min={0.1} step={0.25} />
         </div>
         {#if one.type === 'rect' || one.type === 'ellipse'}
           <div class="grid2">
             <label class="check"><input type="checkbox" checked={one.fill !== 'none'} onchange={(e) => { one.fill = e.currentTarget.checked ? '#ffffff' : 'none'; commit(); }} /> Fill</label>
-            {#if one.fill !== 'none'}<input type="color" bind:value={one.fill} onchange={commit} />{/if}
+            {#if one.fill !== 'none'}<ColorField bind:value={one.fill} onchange={commit} />{/if}
           </div>
         {/if}
         <label class="check"><input type="checkbox" bind:checked={one.dashed} onchange={commit} /> Dashed</label>
+        {#if one.type === 'line' || one.type === 'arrow'}
+          {@const shape = one}
+          <div class="grid2">
+            <label class="field"
+              >Start
+              <select value={shape.tail ?? 'none'} onchange={(e) => { shape.tail = e.currentTarget.value as ArrowHead; commit(); }}>
+                {#each HEADS as [k, l] (k)}<option value={k}>{l}</option>{/each}
+              </select>
+            </label>
+            <label class="field"
+              >End
+              <select value={shape.head ?? (shape.type === 'arrow' ? 'filled' : 'none')} onchange={(e) => { shape.head = e.currentTarget.value as ArrowHead; commit(); }}>
+                {#each HEADS as [k, l] (k)}<option value={k}>{l}</option>{/each}
+              </select>
+            </label>
+          </div>
+          <NumField label="Head size" unit="×" value={shape.headScale ?? 1} min={0.3} max={5} step={0.1} onset={(v) => (shape.headScale = v === 1 ? undefined : v)} />
+        {/if}
       </section>
     {/if}
   {:else}
@@ -362,6 +443,16 @@
         <button onclick={() => { matchSize(items, 'both'); commit(); }}>Match size</button>
       </div>
       <p class="note">Sizes match the first-selected item.</p>
+      <div class="btns">
+        {#if items.length === 2}<button onclick={() => swapItems(items[0], items[1])} title="Exchange the two panels' places and sizes">Swap places</button>{/if}
+        {#if canPaste(items)}<button onclick={() => pasteStyle(items)} title="Ctrl+Alt+V">Paste style</button>{/if}
+        {#if clip.value}
+          <button onclick={() => pasteSize(items)}>Paste size</button>
+          <button onclick={() => pasteWidth(items)}>Paste width</button>
+          <button onclick={() => pasteHeight(items)}>Paste height</button>
+        {/if}
+      </div>
+      {#if !clip.value}<p class="note">Tip: select one panel → Copy style, then select others → Paste style / size.</p>{/if}
     </section>
     <section>
       <h3>Arrange</h3>
@@ -376,6 +467,38 @@
 </div>
 
 <style>
+  .mono {
+    font-family: 'Cousine', monospace;
+    letter-spacing: 0.08em;
+  }
+  .err {
+    color: #b3261e;
+    font-size: 12px;
+    margin: 0 0 6px;
+  }
+  .lenrow {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    margin-bottom: 8px;
+  }
+  .unitsel {
+    width: 74px;
+    flex: none;
+  }
+  .grid2 > input:not([type='checkbox']) {
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+  }
+  .lenrow :global(.num) {
+    flex: 1;
+    min-width: 0;
+  }
+  .mini {
+    padding: 2px 7px;
+    font-size: 11px;
+  }
   .linkrow {
     color: var(--accent-hover);
     display: flex;

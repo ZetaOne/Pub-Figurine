@@ -5,7 +5,8 @@ import { zipSync, type Zippable } from 'fflate';
 import { exportSource, type ImageSource } from './assets';
 import { colour } from './colour.svelte';
 import { runExport } from './engine';
-import type { ImageItem, Page, Project } from './model';
+import { computeLabels, readingOrder } from './layout';
+import { MM_PER_IN, type ImageItem, type Page, type Project } from './model';
 import { download, safeName } from './project';
 import { renderPage } from './render';
 
@@ -125,4 +126,50 @@ export async function softProof(page: Page, project: Project, dpi = 110): Promis
   const svg = await exportSvgFor(page, project);
   const r = await runExport<{ before: Blob; after: Blob }>({ op: 'proof', svg, dpi });
   return { before: URL.createObjectURL(r.before), after: URL.createObjectURL(r.after) };
+}
+
+/** Copy the page to the clipboard as a 300 dpi PNG (the ClipboardItem gets a promise, so the user gesture is kept). */
+export async function copyPageImage(project: Project, pageIndex: number, dpi = 300): Promise<void> {
+  const page = project.pages[pageIndex];
+  const png = (async () => {
+    const svg = await exportSvgFor(page, project);
+    const data = await runExport<Uint8Array>({ op: 'raster', svg, dpi, format: 'png', color: 'rgb', compression: 'deflate' });
+    return new Blob([data as BlobPart], { type: 'image/png' });
+  })();
+  if (!navigator.clipboard?.write || typeof ClipboardItem === 'undefined') throw new Error('This browser cannot copy images to the clipboard — export a PNG instead.');
+  await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })]);
+}
+
+/**
+ * Panel sizes for plotting scripts: save each plot at exactly its final size
+ * (e.g. matplotlib figsize = (w_in, h_in)) so text keeps its point size in the figure.
+ */
+export function layoutSpec(project: Project, pageIndex: number) {
+  const page = project.pages[pageIndex];
+  const labels = computeLabels(page, project.style.labelFormat);
+  const r = (v: number, d = 3) => +v.toFixed(d);
+  const panels = readingOrder(page.items.filter((i) => (i.type === 'image' || i.type === 'placeholder') && !i.hidden)).map((it) => ({
+    label: labels.get(it.id) ?? null,
+    x_mm: r(it.x),
+    y_mm: r(it.y),
+    w_mm: r(it.w),
+    h_mm: r(it.h),
+    w_in: r(it.w / MM_PER_IN, 4),
+    h_in: r(it.h / MM_PER_IN, 4),
+    px_at_300dpi: [Math.round((it.w / MM_PER_IN) * 300), Math.round((it.h / MM_PER_IN) * 300)],
+    file: it.type === 'image' ? (it.link?.path ?? project.assets[it.assetId]?.name ?? null) : null,
+  }));
+  return {
+    figure: page.name,
+    page_mm: [r(page.widthMm), r(page.heightMm)],
+    font: project.style.fontFamily,
+    text_pt: project.style.textSizePt,
+    panels,
+    usage: 'matplotlib: fig = plt.figure(figsize=(p["w_in"], p["h_in"])); fig.savefig(p["file"] or f"{p[\'label\']}.svg"). R: ggsave(file, width = w_mm, height = h_mm, units = "mm").',
+  };
+}
+
+export function downloadLayout(project: Project, pageIndex: number) {
+  const spec = layoutSpec(project, pageIndex);
+  download(JSON.stringify(spec, null, 2), `${safeName(project.name)}-panels.json`, 'application/json');
 }

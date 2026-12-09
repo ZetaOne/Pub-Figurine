@@ -65,12 +65,18 @@ How it behaves:
   | Slides | title slide, image + plot result, three-step story, data grid + bullets, key number, methods, comparison |
 
   Each template opens as empty panels, or filled with synthetic example images. Those images are simulated by the scripts in `tools/` (Ising model, Gray–Scott, Ginzburg–Landau, Kuramoto, hydrogen orbitals, Rabi chevrons, calcium imaging, Izhikevich neurons, place cells and more).
+- **My templates:** **Save layout as my template** (Page section) keeps a page's panels, text, shapes and style, without the images, under **My templates** on the start page.
 
 ### Layout and text
 
 - Panel grids with gutters and merged cells.
+- **Layout strings:** type `AAB/CCD` (or one row per line) to get panels that span cells: repeat a letter to merge, `.` leaves a gap.
 - Snapping with guides, align, distribute and match size.
 - Arrange panels in reading order.
+- **Format painter:** copy a panel's style (label, border, scale bar, adjustments, channels) or a text or shape style, and paste it onto others (Ctrl+Alt+C / Ctrl+Alt+V). Paste size, width or height, and swap two panels.
+- **Layers:** hide any item with the eye icon; hidden items are skipped in labels, export and checks.
+- **Lines and arrows:** filled, open, stealth, bar and dot heads at either end, with a size multiplier.
+- **Colour swatches:** every colour field has colour-blind-safe palettes (Okabe–Ito, Paul Tol, ColorBrewer) and the colours already in your figure.
 - **Automatic panel labels:** a, A, (a), A., 1, i or I, inside or outside the panel, with per-panel overrides.
 - Superscripts and subscripts in text: `µm^2`, `Ca^{2+}`, `H_{2}O`.
 - Rotate anything with the handle (Shift snaps to 15°) or a number field.
@@ -89,7 +95,7 @@ How it behaves:
   - Per-channel LUTs, display range, gamma and histogram.
   - Z/T selection.
   - Split channels plus merge in one click.
-- **Calibrated scale bars** read from the file metadata, or entered by hand.
+- **Calibrated scale bars** read from the file metadata, or entered by hand. Units nm, µm, mm, Å or px, an **Auto** round length, horizontal or vertical, text above or below, and an optional background box.
 - Zoom insets with a linked region box.
 - **Image tools:** all non-destructive and run in WebAssembly.
   - Levels, curves, white balance, colour → transparency.
@@ -110,10 +116,13 @@ How it behaves:
 - **PNG:** RGB, grayscale or transparent.
 - **SVG:** editable, or with text outlined.
 - 72–2400 dpi.
+- **Copy image** (Ctrl+Shift+C) puts a 300 dpi PNG of the page on the clipboard for slides and chat.
+- **Panel sizes (JSON):** each panel's size in mm, inches and pixels, so plotting scripts can save each plot at its final size (also in the Folder tab).
 
 ### Checks and projects
 
-- **Preflight:** minimum font size, image resolution, page height, items off the page, uncalibrated scale bars and red/green merges.
+- **Preflight:** minimum font size, image resolution, page height, items off the page, uncalibrated scale bars, red/green merges, lines under 0.25 pt, panels that are almost but not quite aligned, mixed fonts and JPEG plots.
+- **Vision check:** preview the figure as seen with protanopia, deuteranopia or tritanopia, in grayscale or blurred (toolbar eye menu; preview only, never exported).
 - **Projects:** a `.pubfig` file is a ZIP of plain JSON plus your untouched originals, named by SHA-256.
 - Autosave (IndexedDB), with full undo and redo.
 

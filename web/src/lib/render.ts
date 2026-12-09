@@ -5,7 +5,7 @@
 
 import type { ImageSource } from './assets';
 import { bbox, computeLabels } from './layout';
-import { CAP_HEIGHT, PT_TO_MM, type ImageItem, type Item, type Page, type Project, type ShapeItem, type TextItem } from './model';
+import { CAP_HEIGHT, PT_TO_MM, UNIT_UM, type ArrowHead, type ImageItem, type Item, type Page, type Project, type ScaleUnit, type ShapeItem, type TextItem } from './model';
 
 export interface RenderOptions {
   mode: 'preview' | 'export';
@@ -62,30 +62,99 @@ function renderImage(it: ImageItem, project: Project, page: Page, opts: RenderOp
     out += `<rect x="${n(it.x + sw / 2)}" y="${n(it.y + sw / 2)}" width="${n(it.w - sw)}" height="${n(it.h - sw)}" fill="none" stroke="${esc(it.border.color)}" stroke-width="${n(sw)}"/>`;
   }
 
-  const sb = it.scaleBar;
-  const um = umPerPxOf(it, project);
-  if (sb.enabled && um && um > 0) {
-    const len = (sb.lengthUm / um) * (it.w / c.w);
-    const th = sb.thicknessMm;
-    const right = sb.position.endsWith('r');
-    const bottom = sb.position.startsWith('b');
-    const x = right ? it.x + it.w - sb.marginMm - len : it.x + sb.marginMm;
-    const fs = sb.fontPt * PT_TO_MM;
-    const textH = sb.showText ? fs * CAP_HEIGHT + 0.6 : 0;
-    const y = bottom ? it.y + it.h - sb.marginMm - th : it.y + sb.marginMm + textH;
-    out += `<rect x="${n(x)}" y="${n(y)}" width="${n(len)}" height="${n(th)}" fill="${esc(sb.color)}"/>`;
-    if (sb.showText) {
-      const label = sb.text.trim() || formatLength(sb.lengthUm);
-      out += `<text x="${n(x + len / 2)}" y="${n(y - 0.6)}" text-anchor="middle" fill="${esc(sb.color)}" ${fontAttrs(project.style.fontFamily, sb.fontPt, false, false)}>${esc(label)}</text>`;
-    }
-  }
+  out += renderScaleBar(it, project);
   return out;
 }
 
-export function formatLength(um: number): string {
-  if (um >= 1000) return `${+(um / 1000).toFixed(3)} mm`;
-  if (um < 1) return `${+(um * 1000).toFixed(1)} nm`;
-  return `${+um.toFixed(3)} µm`;
+/** Scale-bar label: µm switches to nm / mm automatically; other units are kept as chosen. */
+export function formatLength(um: number, unit: ScaleUnit = 'µm'): string {
+  if (unit === 'µm') {
+    if (um >= 1000) return `${+(um / 1000).toFixed(3)} mm`;
+    if (um < 1) return `${+(um * 1000).toFixed(1)} nm`;
+    return `${+um.toFixed(3)} µm`;
+  }
+  return `${+(um / UNIT_UM[unit]).toPrecision(4)} ${unit}`;
+}
+
+/** Source pixels per scale-bar length unit: physical units need a calibration, px does not. */
+function srcPerUm(it: ImageItem, project: Project): number | undefined {
+  if ((it.scaleBar.unit ?? 'µm') === 'px') return 1;
+  const um = umPerPxOf(it, project);
+  return um && um > 0 ? 1 / um : undefined;
+}
+
+/** A "nice" bar length (1, 2 or 5 × 10ⁿ in the chosen unit) about a fifth of the visible panel. */
+export function niceScaleLength(it: ImageItem, project: Project): number | undefined {
+  const k = srcPerUm(it, project);
+  if (!k) return undefined;
+  const unit = it.scaleBar.unit ?? 'µm';
+  const span = (it.scaleBar.vertical ? it.crop.h : it.crop.w) / k / UNIT_UM[unit];
+  const target = span / 5;
+  const p = 10 ** Math.floor(Math.log10(target));
+  const m = target / p;
+  const nice = (m >= 5 ? 5 : m >= 2 ? 2 : 1) * p;
+  return +(nice * UNIT_UM[unit]).toPrecision(6);
+}
+
+function renderScaleBar(it: ImageItem, project: Project): string {
+  const sb = it.scaleBar;
+  const k = srcPerUm(it, project);
+  if (!sb.enabled || !k) return '';
+  const c = it.crop;
+  const unit = sb.unit ?? 'µm';
+  const len = sb.lengthUm * k * (sb.vertical ? it.h / c.h : it.w / c.w);
+  const th = sb.thicknessMm;
+  const m = sb.marginMm;
+  const gap = 0.6;
+  const right = sb.position.endsWith('r');
+  const bottom = sb.position.startsWith('b');
+  const fs = sb.fontPt * PT_TO_MM;
+  const cap = fs * CAP_HEIGHT;
+  const label = sb.text.trim() || formatLength(sb.lengthUm, unit);
+  const font = fontAttrs(project.style.fontFamily, sb.fontPt, false, false);
+  const tw = sb.showText && sb.box ? measureText({ text: label, sizePt: sb.fontPt, bold: false, italic: false }, project.style.fontFamily).w : 0;
+  let bar: { x: number; y: number; w: number; h: number };
+  let text = '';
+  let box: { x: number; y: number; w: number; h: number };
+  if (!sb.vertical) {
+    const textH = sb.showText ? cap + gap : 0;
+    const x = right ? it.x + it.w - m - len : it.x + m;
+    let barY: number, base: number;
+    if (bottom) {
+      const edge = it.y + it.h - m;
+      if (sb.textBelow) { barY = edge - textH - th; base = edge; }
+      else { barY = edge - th; base = barY - gap; }
+    } else {
+      const edge = it.y + m;
+      if (sb.textBelow) { barY = edge; base = edge + th + gap + cap; }
+      else { base = edge + cap; barY = edge + textH; }
+    }
+    bar = { x, y: barY, w: len, h: th };
+    const top = Math.min(barY, sb.showText ? base - cap : barY);
+    const bot = Math.max(barY + th, sb.showText ? base : barY + th);
+    const w = Math.max(len, tw);
+    box = { x: x + len / 2 - w / 2, y: top, w, h: bot - top };
+    if (sb.showText) text = `<text x="${n(x + len / 2)}" y="${n(base)}" text-anchor="middle" fill="${esc(sb.color)}" ${font}>${esc(label)}</text>`;
+  } else {
+    const x = right ? it.x + it.w - m - th : it.x + m;
+    const y = bottom ? it.y + it.h - m - len : it.y + m;
+    bar = { x, y, w: th, h: len };
+    // Label reads bottom-to-top on the inner side of the bar.
+    const bx = right ? x - gap : x + th + gap + cap;
+    const cy = y + len / 2;
+    if (sb.showText) text = `<text transform="translate(${n(bx)} ${n(cy)}) rotate(-90)" text-anchor="middle" fill="${esc(sb.color)}" ${font}>${esc(label)}</text>`;
+    const left = right ? (sb.showText ? bx - cap : x) : x;
+    const rgt = right ? x + th : sb.showText ? bx : x + th;
+    const h = Math.max(len, tw);
+    box = { x: left, y: cy - h / 2, w: rgt - left, h };
+  }
+  let out = '';
+  if (sb.box) {
+    const p = 0.6;
+    out += `<rect x="${n(box.x - p)}" y="${n(box.y - p)}" width="${n(box.w + 2 * p)}" height="${n(box.h + 2 * p)}" rx="${n(p / 2)}" fill="${esc(sb.box.color)}" fill-opacity="${n(sb.box.opacity)}"/>`;
+  }
+  out += `<rect x="${n(bar.x)}" y="${n(bar.y)}" width="${n(bar.w)}" height="${n(bar.h)}" fill="${esc(sb.color)}"/>` + text;
+  return out;
 }
 
 // ---------- rich text: x^2, Ca^{2+}, H_{2}O, \\^ and \\_ for literals ----------
@@ -190,18 +259,50 @@ function renderShape(it: ShapeItem): string {
     case 'ellipse':
       return `<ellipse cx="${n(it.x + it.w / 2)}" cy="${n(it.y + it.h / 2)}" rx="${n(Math.abs(it.w / 2))}" ry="${n(Math.abs(it.h / 2))}" fill="${esc(it.fill)}" ${stroke}/>`;
     case 'line':
-      return `<line x1="${n(it.x)}" y1="${n(it.y)}" x2="${n(it.x + it.w)}" y2="${n(it.y + it.h)}" stroke-linecap="round" ${stroke}/>`;
-    case 'arrow': {
-      const x2 = it.x + it.w, y2 = it.y + it.h;
-      const L = Math.hypot(it.w, it.h) || 1;
-      const ux = it.w / L, uy = it.h / L;
-      const head = Math.min(L * 0.6, Math.max(1.4, sw * 5));
-      const half = head * 0.45;
-      const bx = x2 - ux * head, by = y2 - uy * head;
-      const p = `${n(x2)},${n(y2)} ${n(bx - uy * half)},${n(by + ux * half)} ${n(bx + uy * half)},${n(by - ux * half)}`;
-      return `<line x1="${n(it.x)}" y1="${n(it.y)}" x2="${n(bx + ux * 0.01)}" y2="${n(by + uy * 0.01)}" ${stroke}/><polygon points="${p}" fill="${esc(it.stroke)}"/>`;
-    }
+    case 'arrow':
+      return renderLine(it, sw, stroke);
   }
+}
+
+/** Head geometry at tip (x, y) pointing along (ux, uy); returns SVG and how far to pull the line back. */
+function arrowHead(kind: ArrowHead, x: number, y: number, ux: number, uy: number, size: number, sw: number, color: string): { svg: string; inset: number } {
+  const nx = -uy, ny = ux;
+  const half = size * 0.45;
+  const bx = x - ux * size, by = y - uy * size;
+  const pt = (px: number, py: number) => `${n(px)},${n(py)}`;
+  switch (kind) {
+    case 'filled':
+      return { svg: `<polygon points="${pt(x, y)} ${pt(bx + nx * half, by + ny * half)} ${pt(bx - nx * half, by - ny * half)}" fill="${esc(color)}"/>`, inset: size * 0.9 };
+    case 'stealth': {
+      const kx = x - ux * size * 0.62, ky = y - uy * size * 0.62;
+      return { svg: `<polygon points="${pt(x, y)} ${pt(bx + nx * half, by + ny * half)} ${pt(kx, ky)} ${pt(bx - nx * half, by - ny * half)}" fill="${esc(color)}"/>`, inset: size * 0.6 };
+    }
+    case 'open':
+      return { svg: `<polyline points="${pt(bx + nx * half, by + ny * half)} ${pt(x, y)} ${pt(bx - nx * half, by - ny * half)}" fill="none" stroke="${esc(color)}" stroke-width="${n(sw)}" stroke-linejoin="miter" stroke-linecap="round"/>`, inset: 0 };
+    case 'bar':
+      return { svg: `<line x1="${n(x + nx * half)}" y1="${n(y + ny * half)}" x2="${n(x - nx * half)}" y2="${n(y - ny * half)}" stroke="${esc(color)}" stroke-width="${n(sw)}"/>`, inset: 0 };
+    case 'dot': {
+      const r = size * 0.32;
+      return { svg: `<circle cx="${n(x)}" cy="${n(y)}" r="${n(r)}" fill="${esc(color)}"/>`, inset: r };
+    }
+    default:
+      return { svg: '', inset: 0 };
+  }
+}
+
+function renderLine(it: ShapeItem, sw: number, stroke: string): string {
+  const x1 = it.x, y1 = it.y, x2 = it.x + it.w, y2 = it.y + it.h;
+  const L = Math.hypot(it.w, it.h) || 1;
+  const ux = it.w / L, uy = it.h / L;
+  const headK: ArrowHead = it.head ?? (it.type === 'arrow' ? 'filled' : 'none');
+  const tailK: ArrowHead = it.tail ?? 'none';
+  const both = headK !== 'none' && tailK !== 'none';
+  const size = Math.min(L * (both ? 0.4 : 0.6), Math.max(1.4, sw * 5) * (it.headScale ?? 1));
+  const h = arrowHead(headK, x2, y2, ux, uy, size, sw, it.stroke);
+  const t = arrowHead(tailK, x1, y1, -ux, -uy, size, sw, it.stroke);
+  const cap = headK === 'none' && tailK === 'none' ? ' stroke-linecap="round"' : '';
+  const line = `<line x1="${n(x1 + ux * t.inset)}" y1="${n(y1 + uy * t.inset)}" x2="${n(x2 - ux * h.inset)}" y2="${n(y2 - uy * h.inset)}"${cap} ${stroke}/>`;
+  return line + h.svg + t.svg;
 }
 
 export function renderItem(it: Item, project: Project, page: Page, opts: RenderOptions): string {
@@ -234,7 +335,7 @@ export function renderLabels(page: Page, project: Project, mode: RenderOptions['
   let out = '';
   for (const it of page.items) {
     const text = labels.get(it.id);
-    if (!text) continue;
+    if (!text || it.hidden) continue;
     // Empty placeholders keep their letter (so lettering is stable) but print nothing.
     if (mode === 'export' && it.type === 'placeholder') continue;
     const b = bbox(it);
@@ -258,7 +359,7 @@ export function renderPageBody(page: Page, project: Project, opts: RenderOptions
   let out = '';
   if (page.background && page.background !== 'none')
     out += `<rect width="${n(page.widthMm)}" height="${n(page.heightMm)}" fill="${esc(page.background)}"/>`;
-  for (const it of page.items) out += renderItem(it, project, page, opts);
+  for (const it of page.items) if (!it.hidden) out += renderItem(it, project, page, opts);
   out += renderLabels(page, project, opts.mode);
   return out;
 }
@@ -275,7 +376,7 @@ export function renderPage(page: Page, project: Project, opts: RenderOptions): s
 let measureCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null = null;
 export function measureText(it: Pick<TextItem, 'text' | 'sizePt' | 'bold' | 'italic'> & { fontFamily?: string }, family: string): { w: number; h: number } {
   family = it.fontFamily ?? family;
-  measureCtx ??= new OffscreenCanvas(1, 1).getContext('2d');
+  if (!measureCtx && typeof OffscreenCanvas !== 'undefined') measureCtx = new OffscreenCanvas(1, 1).getContext('2d');
   const px = 100;
   const lines = it.text.split('\n');
   let w = 0;

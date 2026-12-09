@@ -1,6 +1,6 @@
 <script lang="ts">
   import { BUNDLED, colour, type Intent } from '../lib/colour.svelte';
-  import { defaultExportOptions, pixelSize, runExportJob, softProof, type ExportOptions } from '../lib/exporter';
+  import { defaultExportOptions, pixelSize, runExportJob, softProof, type ExportOptions, copyPageImage, downloadLayout } from '../lib/exporter';
   import { preflight } from '../lib/preflight';
   import { editor } from '../lib/store.svelte';
 
@@ -71,6 +71,20 @@
   function setIntent(i: Intent) {
     colour.set(colour.profile, i);
     clearProof();
+  }
+
+  async function copyImage() {
+    error = '';
+    progress = 'Rendering image…';
+    try {
+      await copyPageImage($state.snapshot(editor.project) as typeof editor.project, editor.pageIndex);
+      editor.flash('Figure copied as an image — paste it into slides, documents or chat');
+      onclose();
+    } catch (e) {
+      error = (e as Error).message;
+    } finally {
+      progress = '';
+    }
   }
 
   async function go() {
@@ -188,6 +202,9 @@
 
     <div class="actions">
       {#if progress}<span class="progress">{progress}</span>{/if}
+      <button class="side" onclick={copyImage} disabled={!!progress} title="Copy the current page as a 300 dpi PNG (Ctrl+Shift+C)">Copy image</button>
+      <button class="side" onclick={() => downloadLayout(editor.project, editor.pageIndex)} disabled={!!progress} title="Panel sizes in mm and inches, so plotting scripts can save each plot at its final size">Panel sizes (JSON)</button>
+      <span class="grow"></span>
       <button onclick={onclose} disabled={!!progress}>Cancel</button>
       <button class="primary" onclick={go} disabled={!!progress}>Export</button>
     </div>
@@ -195,6 +212,12 @@
 </div>
 
 <style>
+  .grow {
+    flex: 1;
+  }
+  .side {
+    font-size: 12px;
+  }
   .backdrop {
     position: fixed;
     inset: 0;

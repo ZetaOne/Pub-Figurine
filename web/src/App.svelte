@@ -11,10 +11,12 @@
   import FolderPanel from './components/FolderPanel.svelte';
   import { folder } from './lib/folder.svelte';
   import { addShape, newText } from './lib/actions';
+  import { copyPageImage } from './lib/exporter';
+  import { copyStyle, pasteStyle } from './lib/styleClip.svelte';
   import { loadEngine, loadWebFonts, version, warmUpExporter } from './lib/engine';
   import { presetById } from './lib/presets';
   import { download, loadProjectZip, safeName, saveProjectZip } from './lib/project';
-  import { editor } from './lib/store.svelte';
+  import { editor, VIEW_MODES } from './lib/store.svelte';
 
   let ready = $state(false);
   let fatal = $state('');
@@ -106,12 +108,22 @@
     }
     if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveProject(); return; }
     if (mod && e.key.toLowerCase() === 'e') { e.preventDefault(); showExport = true; return; }
+    if (mod && e.altKey && e.code === 'KeyC' && editor.selected.length === 1) { e.preventDefault(); copyStyle(editor.selected[0]); return; }
+    if (mod && e.altKey && e.code === 'KeyV' && editor.selected.length) { e.preventDefault(); pasteStyle(editor.selected); return; }
+    if (mod && e.shiftKey && e.key.toLowerCase() === 'c') {
+      e.preventDefault();
+      copyPageImage($state.snapshot(editor.project) as typeof editor.project, editor.pageIndex).then(
+        () => editor.flash('Figure copied as an image'),
+        (err) => editor.flash((err as Error).message, 6000),
+      );
+      return;
+    }
     if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); projectInput.click(); return; }
     if (isTyping(e)) return;
     if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? editor.redo() : editor.undo(); return; }
     if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); editor.redo(); return; }
     if (mod && e.key.toLowerCase() === 'd') { e.preventDefault(); editor.duplicateSelected(); return; }
-    if (mod && e.key.toLowerCase() === 'a') { e.preventDefault(); editor.select(editor.page.items.map((i) => i.id)); return; }
+    if (mod && e.key.toLowerCase() === 'a') { e.preventDefault(); editor.select(editor.page.items.filter((i) => !i.hidden).map((i) => i.id)); return; }
     if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); editor.deleteSelected(); return; }
     if (e.key === 'Escape') { editor.cropMode ? (editor.cropMode = false) : editor.select([]); return; }
     if (e.key === '0' && mod) { e.preventDefault(); canvas?.zoomToFit(); return; }
@@ -206,6 +218,13 @@
         <span class="sep"></span>
         <button class="tb" onclick={() => editor.reorder('front')} disabled={!editor.selection.length} title="Bring to front" aria-label="Bring to front"><Icon name="front" size={17} /></button>
         <button class="tb" onclick={() => editor.reorder('back')} disabled={!editor.selection.length} title="Send to back" aria-label="Send to back"><Icon name="back" size={17} /></button>
+        <span class="sep"></span>
+        <label class="tbview" class:on={editor.view !== 'normal'} title="Check the figure as colour-blind readers, grayscale print or a quick glance see it (preview only)">
+          <Icon name="eye" size={16} />
+          <select bind:value={editor.view} aria-label="Vision check">
+            {#each VIEW_MODES as [k, l, d] (k)}<option value={k} title={d}>{l}</option>{/each}
+          </select>
+        </label>
         <span class="sep"></span>
         <button class="tb" onclick={() => (editor.zoom = Math.max(0.1, editor.zoom / 1.25))} title="Zoom out" aria-label="Zoom out"><Icon name="minus" size={16} /></button>
         <button class="tb zoom" onclick={() => canvas?.zoomToFit()} title="Fit to window (Ctrl+0)">{Math.round(editor.zoom * 100)}%</button>
@@ -469,6 +488,27 @@
     border-radius: 24px;
     box-shadow: 0 4px 18px rgba(22, 26, 43, 0.1), 0 0 0 1px rgba(22, 26, 43, 0.04);
     z-index: 10;
+  }
+  .tbview {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0 4px 0 8px;
+    height: 34px;
+    border-radius: 17px;
+    color: #4f5368;
+  }
+  .tbview.on {
+    background: var(--accent-soft);
+    color: var(--accent-hover);
+  }
+  .tbview select {
+    border: none;
+    background: transparent;
+    font-size: 12px;
+    color: inherit;
+    padding: 2px;
+    max-width: 112px;
   }
   .tb {
     width: 36px;
