@@ -14,9 +14,11 @@ import {
   type PlaceholderItem,
   type Project,
   type Rect,
+  type Style,
   type TextItem,
 } from './model';
 import { measureText, renderPage } from './render';
+import { presetById } from './presets';
 
 export const SAMPLES: Record<string, { w: number; h: number; um?: number }> = {
   'fluo-dapi.jpg': { w: 640, h: 640, um: 0.108 },
@@ -31,6 +33,23 @@ export const SAMPLES: Record<string, { w: number; h: number; um?: number }> = {
   'plot-timecourse.svg': { w: 320, h: 240 },
   'plot-dose.svg': { w: 300, h: 240 },
   'plot-umap.svg': { w: 280, h: 260 },
+  // Physics / dynamical systems / computational neuroscience (tools/make_samples_physics.py)
+  'ising-low.png': { w: 192, h: 192 },
+  'ising-crit.png': { w: 192, h: 192 },
+  'ising-high.png': { w: 192, h: 192 },
+  'turing-1.jpg': { w: 192, h: 192 },
+  'turing-2.jpg': { w: 192, h: 192 },
+  'turing-3.jpg': { w: 192, h: 192 },
+  'plot-magnetisation.svg': { w: 320, h: 250 },
+  'plot-kymograph.svg': { w: 340, h: 250 },
+  'plot-bifurcation.svg': { w: 340, h: 250 },
+  'plot-arnold.svg': { w: 340, h: 230 },
+  'plot-phase.svg': { w: 300, h: 250 },
+  'plot-kuramoto.svg': { w: 300, h: 240 },
+  'plot-avalanche.svg': { w: 300, h: 250 },
+  'plot-raster.svg': { w: 340, h: 260 },
+  'plot-trajectories.svg': { w: 300, h: 250 },
+  'schematic-ei.svg': { w: 300, h: 220 },
 };
 
 export const sampleUrl = (name: string) => `${import.meta.env.BASE_URL}samples/${name}`;
@@ -49,6 +68,8 @@ interface TPanel {
   insetOf?: number;
   /** Panel label on/off (default on). */
   label?: boolean;
+  /** Nearest-neighbour display (lattice / simulation images). */
+  pixelated?: boolean;
 }
 
 interface TText {
@@ -66,6 +87,7 @@ export interface Template {
   id: string;
   name: string;
   blurb: string;
+  category: Category;
   tags: string[];
   presetId: string;
   widthMm: number;
@@ -73,7 +95,38 @@ export interface Template {
   panels: TPanel[];
   texts?: TText[];
   labelPosition?: 'outside' | 'inside';
+  /** Style overrides on top of the preset (e.g. plain "(a)" labels for physics). */
+  style?: Partial<Pick<Style, 'labelBold' | 'labelSizePt' | 'labelFormat' | 'textSizePt'>>;
 }
+
+export const CATEGORIES = ['Biology', 'Physics & maths', 'Neuroscience', 'Books & theses', 'Slides'] as const;
+export type Category = (typeof CATEGORIES)[number];
+
+const aspect = (sample: string) => SAMPLES[sample].w / SAMPLES[sample].h;
+
+/**
+ * Lay a row of panels out at one common height so that, side by side, they
+ * exactly fill `width` — each keeps its image's aspect ratio (no axis cropped).
+ */
+function fitRow(
+  samples: (string | (Omit<TPanel, 'x' | 'y' | 'w' | 'h'> & { sample: string }))[],
+  y: number,
+  width: number,
+  x0 = 1,
+  gap = 3,
+): TPanel[] {
+  const ps = samples.map((s) => (typeof s === 'string' ? { sample: s } : s));
+  const h = (width - gap * (ps.length - 1)) / ps.reduce((a, p) => a + aspect(p.sample), 0);
+  let x = x0;
+  return ps.map((p) => {
+    const w = h * aspect(p.sample);
+    const out = { ...p, x, y, w, h };
+    x += w + gap;
+    return out;
+  });
+}
+const bottom = (ps: TPanel[]) => Math.max(...ps.map((p) => p.y + p.h));
+const plain = { labelBold: false } as const;
 
 const row = (n: number, x0: number, width: number, gap: number) => {
   const w = (width - gap * (n - 1)) / n;
@@ -84,11 +137,46 @@ const split = row(4, 1, 181, 2);
 const three = row(3, 1, 181, 3);
 const five = row(5, 1, 181, 1.5);
 
+// ---- physics, neuroscience and book layouts (rows sized by fitRow) ----
+const dyn1 = fitRow(['plot-phase.svg', 'plot-bifurcation.svg'], 4, 176, 1, 4);
+const dyn2 = fitRow(['plot-arnold.svg', 'plot-kymograph.svg'], bottom(dyn1) + 5, 176, 1, 4);
+const isingRow = fitRow(
+  [
+    { sample: 'ising-low.png', pixelated: true },
+    { sample: 'ising-crit.png', pixelated: true, label: false },
+    { sample: 'ising-high.png', pixelated: true, label: false },
+    'plot-magnetisation.svg',
+  ],
+  7,
+  176,
+);
+const patRow = fitRow(
+  [
+    { sample: 'turing-1.jpg' },
+    { sample: 'turing-2.jpg', label: false },
+    { sample: 'turing-3.jpg', label: false },
+    'plot-kymograph.svg',
+  ],
+  7,
+  168,
+);
+const siamRow = fitRow(['plot-phase.svg', 'plot-bifurcation.svg'], 4, 128, 1, 4);
+const net1 = fitRow(['schematic-ei.svg', 'plot-raster.svg', 'plot-trajectories.svg'], 5, 174);
+const net2 = fitRow(['plot-phase.svg', 'plot-kuramoto.svg', 'plot-avalanche.svg'], bottom(net1) + 6, 174);
+const bookRow = fitRow(['plot-phase.svg', 'plot-bifurcation.svg'], 4, 115, 1, 4);
+const textbookRow = fitRow(['schematic-ei.svg', 'plot-raster.svg', 'plot-avalanche.svg'], 5, 138);
+const thesis1 = fitRow([{ sample: 'fluo-merge.jpg', bar: 10 }, 'plot-bars.svg', 'plot-timecourse.svg'], 5, 148);
+const thesis2 = fitRow(['plot-phase.svg', 'plot-raster.svg', 'plot-trajectories.svg'], bottom(thesis1) + 6, 148);
+const slideR1 = fitRow([{ sample: 'plot-phase.svg', label: false }, { sample: 'plot-kuramoto.svg', label: false }], 44, 149, 176, 6);
+const slideR2 = fitRow([{ sample: 'plot-avalanche.svg', label: false }, { sample: 'plot-magnetisation.svg', label: false }], bottom(slideR1) + 6, 149, 176, 6);
+const PRL_K = 84 / 320; // plot-magnetisation px -> mm in the PRL template
+
 export const TEMPLATES: Template[] = [
   {
     id: 'channels',
     name: 'Channel split + merge',
     blurb: 'Separate fluorescence channels next to the merge, with a scale bar.',
+    category: 'Biology',
     tags: ['Microscopy', 'Nature · double column'],
     presetId: 'nature-double',
     widthMm: 183,
@@ -110,6 +198,7 @@ export const TEMPLATES: Template[] = [
     id: 'imaging-quant',
     name: 'Imaging + quantification',
     blurb: 'Representative images on top, statistics below — the classic results figure.',
+    category: 'Biology',
     tags: ['Mixed', 'Nature · double column'],
     presetId: 'nature-double',
     widthMm: 183,
@@ -127,6 +216,7 @@ export const TEMPLATES: Template[] = [
     id: 'histology',
     name: 'Tissue overview + zooms',
     blurb: 'A large overview with two magnified regions marked on it.',
+    category: 'Biology',
     tags: ['Histology', 'Nature · double column'],
     presetId: 'nature-double',
     widthMm: 183,
@@ -141,6 +231,7 @@ export const TEMPLATES: Template[] = [
     id: 'western',
     name: 'Western blot + bars',
     blurb: 'Blot with lane and marker labels, quantified underneath.',
+    category: 'Biology',
     tags: ['Biochemistry', 'Nature · single column'],
     presetId: 'nature-single',
     widthMm: 89,
@@ -168,6 +259,7 @@ export const TEMPLATES: Template[] = [
     id: 'timelapse',
     name: 'Time-lapse strip',
     blurb: 'Five time points of the same field, with time stamps inside the panels.',
+    category: 'Biology',
     tags: ['Live imaging', 'Nature · double column'],
     presetId: 'nature-double',
     widthMm: 183,
@@ -180,6 +272,7 @@ export const TEMPLATES: Template[] = [
     id: 'em',
     name: 'Electron micrograph',
     blurb: 'TEM overview with two zoomed details — great for ultrastructure.',
+    category: 'Biology',
     tags: ['EM', 'Nature · single column'],
     presetId: 'nature-single',
     widthMm: 89,
@@ -194,6 +287,7 @@ export const TEMPLATES: Template[] = [
     id: 'data',
     name: 'Data panels',
     blurb: 'Three vector plots side by side — clustering, dose–response, kinetics.',
+    category: 'Biology',
     tags: ['Plots', 'Nature · double column'],
     presetId: 'nature-double',
     widthMm: 183,
@@ -208,6 +302,7 @@ export const TEMPLATES: Template[] = [
     id: 'slide',
     name: 'Talk slide',
     blurb: '16:9 slide with a title, a hero image and two supporting plots.',
+    category: 'Slides',
     tags: ['Slides', '16:9'],
     presetId: 'slide-169',
     widthMm: 338.67,
@@ -222,6 +317,171 @@ export const TEMPLATES: Template[] = [
     texts: [
       { text: 'Calcium signalling is enhanced in knockout cells', x: 14, y: 12, size: 26, bold: true },
       { text: 'Live imaging, n = 8 cells per condition', x: 14, y: 26, size: 16, color: '#555555' },
+    ],
+  },
+  {
+    id: 'prl-inset',
+    name: 'Letter: stacked plots with inset',
+    blurb: 'Physical Review single column — order parameter with a lattice snapshot inset, scaling law below.',
+    category: 'Physics & maths',
+    tags: ['Statistical physics', 'APS · single column'],
+    presetId: 'aps-1',
+    widthMm: 86,
+    heightMm: 146,
+    style: plain,
+    panels: [
+      { x: 1, y: 4, w: 84, h: 84 / 1.28, sample: 'plot-magnetisation.svg' },
+      { x: 1 + 232 * PRL_K, y: 4 + 85 * PRL_K, w: 66 * PRL_K, h: 66 * PRL_K, sample: 'ising-crit.png', label: false, pixelated: true },
+      { x: 1, y: 74.6, w: 84, h: 70, sample: 'plot-avalanche.svg' },
+    ],
+  },
+  {
+    id: 'dynamics-2x2',
+    name: 'Dynamical systems 2 × 2',
+    blurb: 'Phase plane, bifurcation diagram, Arnold tongues and a space–time plot, each at its own aspect ratio.',
+    category: 'Physics & maths',
+    tags: ['Nonlinear dynamics', 'APS · double column'],
+    presetId: 'aps-2',
+    widthMm: 178,
+    heightMm: bottom(dyn2) + 1,
+    style: plain,
+    panels: [...dyn1, ...dyn2],
+  },
+  {
+    id: 'ising',
+    name: 'Snapshots + order parameter',
+    blurb: 'Lattice configurations below, at and above the critical point next to the phase transition curve.',
+    category: 'Physics & maths',
+    tags: ['Phase transitions', 'APS · double column'],
+    presetId: 'aps-2',
+    widthMm: 178,
+    heightMm: bottom(isingRow) + 1,
+    style: plain,
+    panels: isingRow,
+    texts: [
+      { text: 'T < T_{c}', x: isingRow[0].x + isingRow[0].w / 2, y: 1.8, align: 'middle' },
+      { text: 'T = T_{c}', x: isingRow[1].x + isingRow[1].w / 2, y: 1.8, align: 'middle' },
+      { text: 'T > T_{c}', x: isingRow[2].x + isingRow[2].w / 2, y: 1.8, align: 'middle' },
+    ],
+  },
+  {
+    id: 'patterns',
+    name: 'Pattern formation',
+    blurb: 'Reaction–diffusion snapshots through time plus a space–time (kymograph) panel with colour bar.',
+    category: 'Physics & maths',
+    tags: ['Pattern formation', 'AIP Chaos · double column'],
+    presetId: 'aip-2',
+    widthMm: 170,
+    heightMm: bottom(patRow) + 1,
+    style: plain,
+    panels: patRow,
+    texts: [
+      { text: 't = 600', x: patRow[0].x + patRow[0].w / 2, y: 1.8, align: 'middle' },
+      { text: 't = 2500', x: patRow[1].x + patRow[1].w / 2, y: 1.8, align: 'middle' },
+      { text: 't = 16000', x: patRow[2].x + patRow[2].w / 2, y: 1.8, align: 'middle' },
+    ],
+  },
+  {
+    id: 'siam',
+    name: 'Phase plane + bifurcation',
+    blurb: 'Two analysis panels at SIAM text width — vector field, nullclines and limit cycle beside a bifurcation diagram.',
+    category: 'Physics & maths',
+    tags: ['Applied maths', 'SIAM · text width'],
+    presetId: 'siam',
+    widthMm: 130,
+    heightMm: bottom(siamRow) + 1,
+    style: plain,
+    panels: siamRow,
+  },
+  {
+    id: 'network-model',
+    name: 'Network model',
+    blurb: 'Circuit schematic, spike raster and population trajectories over single-neuron and population analyses.',
+    category: 'Neuroscience',
+    tags: ['Computational', 'J. Neurosci. · 2 columns'],
+    presetId: 'jneurosci-2',
+    widthMm: 176,
+    heightMm: bottom(net2) + 1,
+    panels: [...net1, ...net2],
+  },
+  {
+    id: 'book-wide',
+    name: 'Book figure with caption',
+    blurb: 'Two panels across a monograph text block with a numbered caption underneath.',
+    category: 'Books & theses',
+    tags: ['Monograph', 'Springer · 117 mm'],
+    presetId: 'book-springer',
+    widthMm: 117,
+    heightMm: bottom(bookRow) + 16,
+    style: plain,
+    panels: bookRow,
+    texts: [
+      {
+        text: 'Figure 3.2  (a) Phase plane of the FitzHugh–Nagumo model: both\nnullclines and the stable limit cycle. (b) Bifurcation diagram of the\nlogistic map; the dashed line marks the onset of chaos at r_{∞}.',
+        x: 1,
+        y: bottom(bookRow) + 3,
+        size: 8,
+      },
+    ],
+  },
+  {
+    id: 'book-margin',
+    name: 'Margin figure',
+    blurb: 'A small figure for the wide outer margin of a textbook, with its own short caption.',
+    category: 'Books & theses',
+    tags: ['Textbook', 'Margin · 50 mm'],
+    presetId: 'book-margin',
+    widthMm: 50,
+    heightMm: 59,
+    style: plain,
+    panels: [{ x: 1, y: 1, w: 48, h: 38.4, sample: 'plot-kuramoto.svg', label: false }],
+    texts: [{ text: 'Figure 1.4  Onset of\nsynchrony in the Kuramoto\nmodel: theory (line) and\nsimulation (dots).', x: 1, y: 42, size: 7 }],
+  },
+  {
+    id: 'textbook',
+    name: 'Textbook concept figure',
+    blurb: 'Model → activity → statistics: three panels that walk a reader through one idea, with caption.',
+    category: 'Books & theses',
+    tags: ['Textbook', '7 × 10 in · 140 mm'],
+    presetId: 'book-7x10',
+    widthMm: 140,
+    heightMm: bottom(textbookRow) + 13,
+    style: plain,
+    panels: textbookRow,
+    texts: [
+      {
+        text: 'Figure 7.1  A balanced excitatory–inhibitory network (a) fires irregularly (b);\nnear the critical point its avalanche sizes follow a power law (c).',
+        x: 1,
+        y: bottom(textbookRow) + 3,
+        size: 8,
+      },
+    ],
+  },
+  {
+    id: 'thesis',
+    name: 'Thesis chapter figure',
+    blurb: 'Experiment on top, model below — a 2 × 3 summary figure at A4 thesis text width.',
+    category: 'Books & theses',
+    tags: ['Thesis', 'A4 · 150 mm'],
+    presetId: 'thesis-a4',
+    widthMm: 150,
+    heightMm: bottom(thesis2) + 1,
+    panels: [...thesis1, ...thesis2],
+  },
+  {
+    id: 'slide-physics',
+    name: 'Physics talk slide',
+    blurb: '16:9 slide: a large space–time plot with four supporting results.',
+    category: 'Slides',
+    tags: ['Slides', '16:9'],
+    presetId: 'slide-169',
+    widthMm: 338.67,
+    heightMm: 190.5,
+    labelPosition: 'inside',
+    panels: [{ x: 14, y: 44, w: 150, h: 150 / 1.36, sample: 'plot-kymograph.svg', label: false }, ...slideR1, ...slideR2],
+    texts: [
+      { text: 'Defect turbulence in the complex Ginzburg–Landau equation', x: 14, y: 12, size: 26, bold: true },
+      { text: 'Pseudo-spectral simulation, periodic domain L = 160', x: 14, y: 26, size: 16, color: '#555555' },
     ],
   },
 ];
@@ -294,7 +554,7 @@ export function buildPage(t: Template, family: string, asset: (sample: string) =
       umPerPx: s.um,
       insetBox: { show: true, color: '#ffffff', widthPt: 0.75 },
       border: { show: false, color: '#000000', widthPt: 0.5 },
-      pixelated: false,
+      pixelated: !!p.pixelated,
     };
     if (p.insetOf !== undefined) img.insetOf = ids[p.insetOf];
     items.push(img);
@@ -305,12 +565,18 @@ export function buildPage(t: Template, family: string, asset: (sample: string) =
 
 export function templateProject(t: Template, asset: (sample: string) => string | null): Project {
   const p = newProject(t.name);
+  const pr = presetById(t.presetId);
+  if (pr?.minFontPt) p.style.minFontPt = pr.minFontPt;
+  if (pr?.labelFormat) p.style.labelFormat = pr.labelFormat;
+  if (pr?.labelSizePt) p.style.labelSizePt = pr.labelSizePt;
+  if (pr?.minDpi) p.style.minDpi = pr.minDpi;
   if (t.labelPosition) p.style.labelPosition = t.labelPosition;
   if (t.presetId === 'slide-169') {
     p.style.minFontPt = 14;
     p.style.labelSizePt = 18;
     p.style.textSizePt = 18;
   }
+  Object.assign(p.style, t.style ?? {});
   p.pages = [buildPage(t, p.style.fontFamily, asset)];
   return p;
 }

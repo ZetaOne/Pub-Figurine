@@ -5,7 +5,7 @@
   import { PRESETS } from '../lib/presets';
   import { deleteRecent, listRecents, openRecent, type RecentEntry } from '../lib/project';
   import { editor } from '../lib/store.svelte';
-  import { sampleUrl, TEMPLATES, templatePreview, templateProject, type Template } from '../lib/templates';
+  import { CATEGORIES, sampleUrl, TEMPLATES, templatePreview, templateProject, type Template } from '../lib/templates';
   import Icon from './Icon.svelte';
 
   let { onopen, onopenfile, hasCurrent }: { onopen: () => void; onopenfile: () => void; hasCurrent: boolean } = $props();
@@ -16,7 +16,7 @@
   let filter = $state('All');
 
   const previews = TEMPLATES.map((t) => templatePreview(t));
-  const TAGS = ['All', ...new Set(TEMPLATES.map((t) => t.tags[0]))];
+  const TAGS = ['All', ...CATEGORIES.filter((c) => TEMPLATES.some((t) => t.category === c))];
 
   onMount(async () => {
     recents = await listRecents().catch(() => []);
@@ -27,6 +27,10 @@
     clearAssets();
     const p = newProject();
     p.pages = [newPage(preset.widthMm, preset.heightMm, preset.id)];
+    if (preset.minFontPt) p.style.minFontPt = preset.minFontPt;
+    if (preset.labelFormat) p.style.labelFormat = preset.labelFormat;
+    if (preset.labelSizePt) p.style.labelSizePt = preset.labelSizePt;
+    if (preset.minDpi) p.style.minDpi = preset.minDpi;
     editor.load(p, false);
     onopen();
   }
@@ -84,7 +88,7 @@
     return new Date(iso).toLocaleDateString();
   }
 
-  const shown = $derived(TEMPLATES.map((t, i) => ({ t, svg: previews[i] })).filter(({ t }) => filter === 'All' || t.tags[0] === filter));
+  const shown = $derived(TEMPLATES.map((t, i) => ({ t, svg: previews[i] })).filter(({ t }) => filter === 'All' || t.category === filter));
 </script>
 
 <div class="start">
@@ -142,7 +146,7 @@
         {#each shown as { t, svg } (t.id)}
           <article class="card" class:busy={busy === t.id}>
             <button class="preview" onclick={() => useTemplate(t, true)} title="Open with example images">
-              <div class="paper" style:aspect-ratio="{t.widthMm} / {t.heightMm}">{@html svg}</div>
+              <div class="paper" style:aspect-ratio="{t.widthMm} / {t.heightMm}" style:width="min(100%, {(186 * t.widthMm) / t.heightMm}px)">{@html svg}</div>
             </button>
             <div class="info">
               <h3>{t.name}</h3>
@@ -390,7 +394,6 @@
     background: #fff;
     max-width: 100%;
     max-height: 186px;
-    width: 100%;
     box-shadow: 0 2px 10px rgba(22, 26, 43, 0.14);
     border-radius: 2px;
     overflow: hidden;

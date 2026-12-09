@@ -376,11 +376,13 @@ def scatter():
     return svg(W, H, b)
 
 
-fluorescence()
-histology()
-western()
-tem()
-neuron()
-for name, f in [("plot-bars.svg", bar_points), ("plot-timecourse.svg", timecourse), ("plot-dose.svg", dose_response), ("plot-umap.svg", scatter)]:
-    (OUT / name).write_text(f())
-    print(OUT / name)
+
+if __name__ == "__main__":
+    fluorescence()
+    histology()
+    western()
+    tem()
+    neuron()
+    for name, f in [("plot-bars.svg", bar_points), ("plot-timecourse.svg", timecourse), ("plot-dose.svg", dose_response), ("plot-umap.svg", scatter)]:
+        (OUT / name).write_text(f())
+        print(OUT / name)
