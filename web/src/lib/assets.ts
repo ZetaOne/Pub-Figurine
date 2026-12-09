@@ -4,6 +4,7 @@
 import { processedDims } from './adjust';
 import { applyLut } from './colormaps';
 import { svgTextInfo, unifySvgFont, type SvgTextInfo } from './svgfont';
+import { applyPlotEdits, findFrame, hasEdits, type Box } from './plotsvg';
 import { embeddedFaceCss } from './fonts.svelte';
 import { familyList } from './render';
 import { autoRange, composite, decodeTiff, loadEngine, processImage } from './engine';
@@ -500,9 +501,30 @@ export function svgInfo(assetId: string): SvgTextInfo | null {
   return i;
 }
 
-/** The SVG with its fonts replaced by `family`, as bytes; `faceCss` embeds the font (for on-screen previews). */
-function fontedSvg(rt: Runtime, family: string, faceCss = ''): Uint8Array {
-  let s = unifySvgFont(svgText(rt), familyList(family));
+/** The plot's original SVG text (null if the asset is not an SVG). */
+export function svgSource(assetId: string): string | null {
+  const rt = store.get(assetId);
+  return rt && rt.meta.kind === 'svg' ? svgText(rt) : null;
+}
+
+const frames = new Map<string, Box | null>();
+/** The plotting frame (axes box) of an SVG plot, in source units; null if none was found. */
+export function plotFrameOf(assetId: string): Box | null {
+  if (!frames.has(assetId)) {
+    const rt = store.get(assetId);
+    frames.set(assetId, rt && rt.meta.kind === 'svg' ? findFrame(svgText(rt), rt.meta.width, rt.meta.height) : null);
+  }
+  return frames.get(assetId) ?? null;
+}
+
+/** Whether an SVG panel is drawn from a changed copy (figure font or edits). */
+const svgChanged = (item: ImageItem, family?: string) => (!!item.plotFont && !!family) || hasEdits(item.plotEdits);
+
+/** The SVG with its edits applied and (for plots set to use it) its fonts replaced by `family`, as bytes; `faceCss` embeds the font (for on-screen previews). */
+function fontedSvg(rt: Runtime, item: ImageItem, family: string | undefined, faceCss = ''): Uint8Array {
+  let s = applyPlotEdits(svgText(rt), item.plotEdits);
+  if (!item.plotFont || !family) return new TextEncoder().encode(s);
+  s = unifySvgFont(s, familyList(family));
   if (faceCss) s = s.replace(/<svg\b[^>]*>/, (open) => `${open}<style>${faceCss}</style>`);
   return new TextEncoder().encode(s);
 }
@@ -512,16 +534,17 @@ export function previewSource(item: ImageItem, family?: string): ImageSource | n
   const rt = store.get(item.assetId);
   if (!rt) return null;
   const [w, h] = processedDims(rt.meta, item.adjust);
-  if (rt.meta.kind === 'svg' && item.plotFont && family) {
-    const key = `${item.assetId}|${family}`;
+  if (rt.meta.kind === 'svg' && svgChanged(item, family)) {
+    const key = `${item.assetId}|${item.plotFont ? family : ''}|${JSON.stringify(item.plotEdits ?? {})}`;
     const url = fontedUrls.get(key);
     if (url) return { href: url, x: 0, y: 0, w, h };
     if (!fontedPending.has(key)) {
       fontedPending.add(key);
-      embeddedFaceCss(family)
+      const snap = JSON.parse(JSON.stringify(item)) as ImageItem;
+      (item.plotFont && family ? embeddedFaceCss(family) : Promise.resolve(''))
         .catch(() => '')
         .then((css) => {
-          fontedUrls.set(key, URL.createObjectURL(new Blob([fontedSvg(rt, family, css) as BlobPart], { type: 'image/svg+xml' })));
+          fontedUrls.set(key, URL.createObjectURL(new Blob([fontedSvg(rt, snap, family, css) as BlobPart], { type: 'image/svg+xml' })));
           fontedPending.delete(key);
           onChange();
         });
@@ -572,7 +595,7 @@ export async function exportSource(item: ImageItem, family?: string): Promise<Im
   const { mime } = rt.meta;
   const [W, H] = processedDims(rt.meta, item.adjust);
   if (rt.meta.kind === 'svg') {
-    const bytes = item.plotFont && family ? fontedSvg(rt, family) : rt.bytes;
+    const bytes = svgChanged(item, family) ? fontedSvg(rt, item, family) : rt.bytes;
     return { href: `data:image/svg+xml;base64,${toBase64(bytes)}`, x: 0, y: 0, w: W, h: H };
   }
   const b = cropBounds(item.crop, W, H);

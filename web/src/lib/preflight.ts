@@ -28,7 +28,7 @@ export function preflight(project: Project): Issue[] {
       out.push({ level: 'error', pageIndex: pi, message: `Panel labels (${st.labelSizePt} pt) are below the minimum ${st.minFontPt} pt.` });
 
     const labels = computeLabels(page, st.labelFormat);
-    alignmentIssues(page, labels).forEach((m) => out.push({ level: 'warn', pageIndex: pi, itemId: m.id, message: m.message }));
+    alignmentIssues(page, labels, project).forEach((m) => out.push({ level: 'warn', pageIndex: pi, itemId: m.id, message: m.message }));
     const fontsUsed = new Set([st.fontFamily, ...page.items.flatMap((i) => (i.type === 'text' && !i.hidden && i.fontFamily ? [i.fontFamily] : []))]);
     if (fontsUsed.size > 1)
       out.push({ level: 'info', pageIndex: pi, message: `${page.name} uses ${fontsUsed.size} fonts (${[...fontsUsed].join(', ')}) — most journals want one sans-serif font throughout.` });
@@ -99,13 +99,16 @@ export function preflight(project: Project): Issue[] {
 const HAIRLINE_PT = 0.25;
 
 /** Panels that are almost, but not exactly, lined up: their labels and edges look ragged. */
-function alignmentIssues(page: Page, labels: Map<string, string>): { id: string; message: string }[] {
+function alignmentIssues(page: Page, labels: Map<string, string>, project?: Project): { id: string; message: string }[] {
+  // SVG plots are lined up by their axes boxes (Plot frames), so their outer edges may differ on purpose.
+  const isPlot = (it: Page['items'][number]) => it.type === 'image' && project?.assets[it.assetId]?.kind === 'svg';
   const panels = page.items.filter((i) => (i.type === 'image' || i.type === 'placeholder') && !i.hidden && !(i.type === 'image' && i.insetOf));
   const out: { id: string; message: string }[] = [];
   const name = (id: string) => (labels.get(id) ? `(${labels.get(id)})` : 'panel');
   const seen = new Set<string>();
   for (let i = 0; i < panels.length; i++)
     for (let j = i + 1; j < panels.length; j++) {
+      if (isPlot(panels[i]) && isPlot(panels[j])) continue;
       const a = bbox(panels[i]), b = bbox(panels[j]);
       const overlapX = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
       const overlapY = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);

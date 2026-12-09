@@ -3,7 +3,8 @@
 import { angledBox, bandSignal, ladderBands, laneCentres, type Signal } from './blot';
 import { pathOf, setPath } from './groups';
 import { mathSize, texOf, typeset } from './math';
-import { getAsset, renderPixels, sourceSize } from './assets';
+import { getAsset, plotFrameOf, renderPixels, sourceSize } from './assets';
+import { alignFrames, type FramePanel } from './plotalign';
 import { ensureFont, noteRecent } from './fonts.svelte';
 import { arrangeInGrid, gridCells, makePlaceholders, readingOrder, unionBox, type GridSpec, layoutCells, type LayoutArea } from './layout';
 import { PT_TO_MM, uid, type IconItem, type ImageItem, type Item, type PlaceholderItem, type ShapeItem, type TextItem } from './model';
@@ -598,4 +599,28 @@ export function addIcon(name: string, paths: string[]) {
   const it: IconItem = { id: uid(), type: 'icon', name, paths: [...paths], color: '#1f2937', x: at.x, y: at.y, w: size, h: size };
   editor.addItems([it]);
   editor.select([it.id]);
+}
+
+/** SVG plot panels among `items` (free to move: not locked or rotated). */
+export const plotPanels = (items: Item[]): ImageItem[] =>
+  items.filter((i): i is ImageItem => i.type === 'image' && getAsset(i.assetId)?.meta.kind === 'svg' && !i.locked && !i.rotation);
+
+/** Line up the plotting frames of the selected SVG plots (see plotalign.ts). Returns how many were aligned and how many had no frame. */
+export function alignPlotFrames(items: Item[], mode: 'move' | 'fit'): { aligned: number; missing: number } {
+  const its: ImageItem[] = [], ps: FramePanel[] = [];
+  let missing = 0;
+  for (const it of plotPanels(items)) {
+    const frame = plotFrameOf(it.assetId);
+    if (!frame) {
+      missing++;
+      continue;
+    }
+    its.push(it);
+    ps.push({ x: it.x, y: it.y, w: it.w, h: it.h, crop: { ...it.crop }, frame });
+  }
+  if (ps.length < 2) return { aligned: 0, missing };
+  alignFrames(ps, mode);
+  its.forEach((it, i) => Object.assign(it, { x: ps[i].x, y: ps[i].y, w: ps[i].w, h: ps[i].h }));
+  editor.commit();
+  return { aligned: ps.length, missing };
 }

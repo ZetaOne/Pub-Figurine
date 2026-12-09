@@ -1,7 +1,7 @@
 <script lang="ts">
   import { pathOf, units } from '../lib/groups';
   import {
-    addBracket, addColorbar, addHeaders, columnCount, rowCount, addInset, applyPreset, arrangeSelected, clearPanel, createGrid, fitPageHeight, fitText, fitToCrop, mergeCells, resetCrop, setFigureFont, setTextFont, splitChannels,
+    addBracket, addColorbar, alignPlotFrames, plotPanels, addHeaders, columnCount, rowCount, addInset, applyPreset, arrangeSelected, clearPanel, createGrid, fitPageHeight, fitText, fitToCrop, mergeCells, resetCrop, setFigureFont, setTextFont, splitChannels,
   } from '../lib/actions';
   import { getAsset, svgInfo } from '../lib/assets';
   import { printedSizes } from '../lib/svgfont';
@@ -9,6 +9,8 @@
   import StackTools from './StackTools.svelte';
   import BlotTools from './BlotTools.svelte';
   import RoiTools from './RoiTools.svelte';
+  import PlotEditor from './PlotEditor.svelte';
+  import { hasEdits } from '../lib/plotsvg';
   import { mathState } from '../lib/mathState.svelte';
   import { COLORMAPS } from '../lib/colormaps';
   import FontPicker from './FontPicker.svelte';
@@ -45,6 +47,11 @@
   let arrangeGutter = $state(3);
   let split = $state({ grayscale: true, names: true, gutterMm: 1.5 });
   let textArea = $state<HTMLTextAreaElement | null>(null);
+  let plotEditing = $state<ImageItem | null>(null);
+  function lineUp(mode: 'move' | 'fit') {
+    const r = alignPlotFrames(items, mode);
+    editor.flash(r.aligned ? `Plot frames lined up in ${r.aligned} plots${r.missing ? ` (no frame found in ${r.missing})` : ''}` : 'No plot frames found to line up: each plot needs axis lines or a clip box');
+  }
   let colNames = $state('');
   let rowNames = $state('');
   const STARS = ['*', '**', '***', '****', 'n.s.', 'p < 0.05'];
@@ -370,8 +377,12 @@
             {@const ps = printedSizes(t, one.crop.w, one.w)}
             <section>
               <h3>Plot text</h3>
+              <div class="btns">
+                <button onclick={() => (plotEditing = one)} title="Click inside the plot to change tick labels, titles and series colours">Edit plot texts &amp; colours…</button>
+                {#if hasEdits(one.plotEdits)}<button class="small" onclick={() => { one.plotEdits = undefined; commit(); }}>Restore original</button>{/if}
+              </div>
               {#if t.texts === 0}
-                <p class="note">This plot draws its text as outlines, so its font cannot be changed here. In matplotlib, set <code>plt.rcParams['svg.fonttype'] = 'none'</code> before saving.</p>
+                <p class="note">This plot draws its text as outlines, so its font cannot be changed here (edited texts are redrawn as text). In matplotlib, set <code>plt.rcParams['svg.fonttype'] = 'none'</code> before saving.</p>
               {:else}
                 <label class="check"><input type="checkbox" checked={!!one.plotFont} onchange={(e) => { one.plotFont = e.currentTarget.checked || undefined; commit(); }} /> Use the figure font ({st.fontFamily})</label>
                 <div class="meta">
@@ -588,6 +599,16 @@
       {#if !clip.value}<p class="note">Tip: select one panel → Copy style, then select others → Paste style / size.</p>{/if}
       {#if items.length === 2}<button class="small" onclick={() => addBracket()} title="A significance bracket spanning the two selected items">Add significance bracket</button>{/if}
     </section>
+    {#if plotPanels(items).length >= 2}
+      <section>
+        <h3>Plot frames</h3>
+        <div class="btns">
+          <button onclick={() => lineUp('move')} title="Move the plots so their axes boxes share left edges (in a column) and top edges (in a row)">Line up frames</button>
+          <button onclick={() => lineUp('fit')} title="Also shrink plots slightly so both edges of each axes box line up; panels stay inside their space">Line up &amp; match sizes</button>
+        </div>
+        <p class="note">Aligns the axes boxes, not the panel edges, so plots with wider tick labels still line up (like patchwork / cowplot in R).</p>
+      </section>
+    {/if}
     {#if items.filter((i) => i.type === 'image' || i.type === 'placeholder').length >= 2}
       {@const panels = items.filter((i) => i.type === 'image' || i.type === 'placeholder')}
       <section>
@@ -609,6 +630,8 @@
     </section>
   {/if}
 </div>
+
+{#if plotEditing}<PlotEditor item={plotEditing} onclose={() => (plotEditing = null)} />{/if}
 
 <style>
   .inspector :global(.mono) {

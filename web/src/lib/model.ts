@@ -2,6 +2,7 @@
 // points. The project is plain JSON (assets are stored separately, keyed by the
 // SHA-256 of their bytes), so it is deterministic, diffable and versioned.
 
+import type { PlotEdits } from './plotsvg';
 import type { AdjustOp } from './adjust';
 import type { MathRender } from './math';
 
@@ -123,6 +124,8 @@ export interface ImageItem extends Base {
   merge?: { sources: { path: string; link: FileLink; color: [number, number, number]; min: number; max: number }[] };
   /** SVG plots: draw their text in the figure font (see svgfont.ts). */
   plotFont?: boolean;
+  /** SVG plots: changed texts and colours (see plotsvg.ts). */
+  plotEdits?: PlotEdits;
   /** Colour map applied to the panel's intensity (see colormaps.ts). */
   lut?: { id: string; reverse?: boolean };
   /** Regions of interest drawn on the panel (see rois.ts). */
