@@ -96,6 +96,15 @@ export interface ImageItem extends Base {
   umPerPx?: number;
   /** Non-destructive image operations, applied in order (see adjust.ts). */
   adjust?: AdjustOp[];
+  /** Source file in the linked folder; the panel follows changes to it (see folder.svelte.ts). */
+  link?: FileLink;
+}
+
+/** A file in the linked folder, as last loaded: path relative to the folder root. */
+export interface FileLink {
+  path: string;
+  size: number;
+  modified: number;
 }
 
 export interface PlaceholderItem extends Base {
@@ -136,6 +145,8 @@ export interface Page {
   presetId: string;
   background: string;
   items: Item[];
+  /** Folder path ('' = root) whose a.png, panel_b.svg… files fill this page's panels by letter. */
+  folderFill?: string;
 }
 
 export interface StackInfo {
@@ -173,6 +184,8 @@ export interface Project {
   style: Style;
   pages: Page[];
   assets: Record<string, AssetMeta>;
+  /** Name of the linked local folder (the folder itself is remembered by the browser). */
+  folder?: { name: string };
 }
 
 export const uid = (): Id => Math.random().toString(36).slice(2, 10);

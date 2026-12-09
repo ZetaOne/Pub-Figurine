@@ -8,6 +8,8 @@
   import Inspector from './components/Inspector.svelte';
   import Icon from './components/Icon.svelte';
   import Sidebar from './components/Sidebar.svelte';
+  import FolderPanel from './components/FolderPanel.svelte';
+  import { folder } from './lib/folder.svelte';
   import { addShape, newText } from './lib/actions';
   import { loadEngine, loadWebFonts, version, warmUpExporter } from './lib/engine';
   import { presetById } from './lib/presets';
@@ -20,6 +22,12 @@
   let showPython = $state(false);
   let showAbout = $state(false);
   let showShapes = $state(false);
+  let showFolder = $state(false);
+  // Reconnect the figure's linked folder whenever another figure is opened.
+  $effect(() => {
+    editor.project.id;
+    folder.restore();
+  });
   let showStart = $state(true);
 
   // Download any Google Font the open figure uses (cached after the first time).
@@ -166,6 +174,7 @@
       <button class="tile" onclick={home} title="Start page: templates and recent figures"><Icon name="pages" size={22} />Home</button>
       <button class="tile" class:on={!editor.selection.length} onclick={() => editor.select([])} title="Page size, panel grid and figure style"><Icon name="grid" size={22} />Layout</button>
       <button class="tile" onclick={() => fileInput.click()} title="PNG, JPEG, TIFF (incl. 16-bit / multichannel / ImageJ / OME), SVG"><Icon name="image" size={22} />Images</button>
+      <button class="tile" class:on={showFolder} onclick={() => (showFolder = !showFolder)} title="Link a folder on this computer: panels follow its files"><Icon name="folder" size={22} />Folder</button>
       <button class="tile" onclick={addText} title="Add text (supports x^2, H_&#123;2&#125;O)"><Icon name="text" size={22} />Text</button>
       <div class="flywrap">
         <button class="tile" class:on={showShapes} onclick={() => (showShapes = !showShapes)} title="Arrows, lines and shapes"><Icon name="shapes" size={22} />Shapes</button>
@@ -182,7 +191,7 @@
       <button class="tile" onclick={() => (showAbout = true)} title="About & help"><Icon name="help" size={22} />Help</button>
     </nav>
 
-    <aside class="left"><Sidebar /></aside>
+    <aside class="left">{#if showFolder}<FolderPanel />{:else}<Sidebar />{/if}</aside>
     <main>
       <Canvas bind:this={canvas} />
       <div class="toolbar" role="toolbar" aria-label="Insert and arrange">

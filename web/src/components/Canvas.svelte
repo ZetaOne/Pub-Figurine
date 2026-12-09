@@ -4,6 +4,7 @@
   import type { ImageItem, Item, Rect } from '../lib/model';
   import { renderPage } from '../lib/render';
   import { editor } from '../lib/store.svelte';
+  import { DRAG_TYPE, folder } from '../lib/folder.svelte';
 
   const PX_PER_MM = 96 / 25.4;
 
@@ -322,8 +323,16 @@
     }
     return null;
   }
+  function imageAt(p: { x: number; y: number }) {
+    for (let i = page.items.length - 1; i >= 0; i--) {
+      const it = page.items[i];
+      if (it.type === 'image' && p.x >= it.x && p.x <= it.x + it.w && p.y >= it.y && p.y <= it.y + it.h) return it;
+    }
+    return undefined;
+  }
   function onDragOver(e: DragEvent) {
-    if (!e.dataTransfer?.types.includes('Files')) return;
+    const types = e.dataTransfer?.types ?? [];
+    if (!types.includes('Files') && !types.includes(DRAG_TYPE)) return;
     e.preventDefault();
     dropTarget = svgEl ? placeholderAt(toMm(e)) : null;
   }
@@ -332,6 +341,15 @@
     const files = [...(e.dataTransfer?.files ?? [])];
     const p = toMm(e);
     dropTarget = null;
+    const linked = e.dataTransfer?.getData(DRAG_TYPE);
+    if (linked) {
+      const target = placeholderAt(p) ?? undefined;
+      const img = !target ? imageAt(p) : undefined;
+      const paths = JSON.parse(linked) as string[];
+      if (img && paths.length === 1) await folder.linkPanel(img, paths[0]);
+      else await folder.place(paths, { ...p, targetId: target });
+      return;
+    }
     if (files.length) await editor.importFiles(files, { ...p, targetId: placeholderAt(p) ?? undefined });
   }
 

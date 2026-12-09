@@ -2,7 +2,7 @@
 
 import { defaultChannels, onAssetsChanged, registerAsset } from './assets';
 import { readingOrder } from './layout';
-import { defaultScaleBar, newPage, newProject, uid, type AssetMeta, type ImageItem, type Item, type Page, type PlaceholderItem, type Project } from './model';
+import { defaultScaleBar, newPage, newProject, uid, type AssetMeta, type FileLink, type ImageItem, type Item, type Page, type PlaceholderItem, type Project } from './model';
 import { autosave } from './project';
 import { makeThumbnail } from './thumbs';
 
@@ -203,16 +203,18 @@ class Editor {
   }
 
   /** Import files: fill selected/hovered placeholders first, then place freely. */
-  async importFiles(files: File[], drop?: { x: number; y: number; targetId?: string }) {
+  async importFiles(files: File[], drop?: { x: number; y: number; targetId?: string }, links?: FileLink[]): Promise<ImageItem[]> {
     const metas: AssetMeta[] = [];
+    const metaLinks: (FileLink | undefined)[] = [];
     this.busy = `Importing ${files.length} file(s)…`;
     try {
-      for (const f of files) {
+      for (const [k, f] of files.entries()) {
         try {
           const bytes = new Uint8Array(await f.arrayBuffer());
           const meta = await registerAsset(bytes, f.name);
           this.project.assets[meta.id] = meta;
           metas.push(meta);
+          metaLinks.push(links?.[k]);
         } catch (e) {
           this.flash((e as Error).message, 8000);
         }
@@ -220,7 +222,7 @@ class Editor {
     } finally {
       this.busy = '';
     }
-    if (!metas.length) return;
+    if (!metas.length) return [];
 
     const page = this.page;
     let holders: PlaceholderItem[] = [];
@@ -238,12 +240,13 @@ class Editor {
       holders = [...holders, ...rest];
     }
 
-    const created: Item[] = [];
+    const created: ImageItem[] = [];
     let offset = 0;
-    for (const meta of metas) {
+    for (const [k, meta] of metas.entries()) {
       const holder = holders.shift();
       if (holder) {
         const img = this.imageItemFor(meta, holder);
+        if (metaLinks[k]) img.link = metaLinks[k];
         img.label = holder.label;
         page.items[page.items.indexOf(holder)] = img;
         created.push(img);
@@ -252,6 +255,7 @@ class Editor {
         const x = drop ? drop.x - w / 2 + offset : 10 + offset;
         const y = drop ? drop.y - (w * meta.height) / meta.width / 2 + offset : 10 + offset;
         const img = this.imageItemFor(meta, { x, y, w });
+        if (metaLinks[k]) img.link = metaLinks[k];
         page.items.push(img);
         created.push(img);
         offset += 5;
@@ -260,6 +264,7 @@ class Editor {
     this.selection = created.map((i) => i.id);
     this.commit();
     this.flash(`Added ${created.length} image(s)`);
+    return created;
   }
 
   // ---------- pages ----------

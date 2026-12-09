@@ -75,6 +75,7 @@
         <button class="layer" class:on={sel.has(it.id)} onclick={(e) => pick(e, it.id)} title={layerName(it)}>
           <Icon name={ICON[it.type]} size={15} />
           <span>{layerName(it)}</span>
+          {#if it.type === 'image' && it.link}<span class="linked" title="Follows {it.link.path} in the linked folder"><Icon name="link" size={13} /></span>{/if}
           {#if it.locked}<Icon name="lock" size={13} />{/if}
         </button>
       {/each}
@@ -100,6 +101,11 @@
 </div>
 
 <style>
+  .linked {
+    color: var(--accent);
+    display: inline-flex;
+    margin-left: auto;
+  }
   .side {
     padding: 6px 0;
   }

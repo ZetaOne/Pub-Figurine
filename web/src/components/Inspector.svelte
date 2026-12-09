@@ -175,6 +175,12 @@
           <h3>Image</h3>
           <div class="meta">
             <div title={info.meta.name}>{info.meta.name}</div>
+            {#if one.link}
+              <div class="linkrow" title="This panel follows the file in the linked folder (Folder tab)">
+                Follows <b>{one.link.path}</b>
+                <button class="mini" onclick={() => { delete one.link; commit(); }}>Unlink</button>
+              </div>
+            {/if}
             <div>{+info.meta.width.toFixed(1)} × {+info.meta.height.toFixed(1)} {info.meta.kind === 'svg' ? 'units (vector)' : 'px'}</div>
             {#if info.dpi !== null}
               <div class:bad={info.dpi < st.minDpi}>Effective resolution: <b>{info.dpi} dpi</b></div>
@@ -370,6 +376,17 @@
 </div>
 
 <style>
+  .linkrow {
+    color: var(--accent-hover);
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+    flex-wrap: wrap;
+  }
+  .linkrow .mini {
+    padding: 1px 7px;
+    font-size: 11px;
+  }
   .inspector {
     padding: 4px 0 28px;
   }
