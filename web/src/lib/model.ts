@@ -90,7 +90,9 @@ interface Base {
   rotation?: number;
   /** Hidden items are neither shown nor exported. */
   hidden?: boolean;
-  /** Items sharing a group id are selected, moved and aligned as one. */
+  /** Group ids, outermost first: items sharing a group are selected, moved and aligned as one. */
+  groups?: string[];
+  /** Older single-level form of `groups` (read, never written). */
   group?: string;
 }
 

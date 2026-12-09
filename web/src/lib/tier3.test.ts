@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compare, fingerprint, FP, overlapFraction, SAME } from './dupcheck';
+import { commonPrefix, pathOf, scaleAbout } from './groups';
 import { align, distribute, matchSize, units } from './layout';
 import type { Item } from './model';
 
@@ -103,6 +104,29 @@ describe('groups', () => {
     expect(items[1].x).toBe(45);
     expect(items[2].x).toBe(46);
     matchSize([rect('r', 0, 0, 30, 30), ...items.slice(1, 3)], 'both');
-    expect([items[1].w, items[2].w]).toEqual([30, 2]);
+    // Shapes in the group scale with their panel (text would keep its size).
+    expect([items[1].w, items[2].w]).toEqual([30, 6]);
+    expect(items[2].x - items[1].x).toBeCloseTo(3);
+  });
+
+  it('nests groups and splits units one level below what is shared', () => {
+    const a = rect('a', 0, 0, 10, 10), b = rect('b', 20, 0, 10, 10), c = rect('c', 40, 0, 10, 10);
+    a.groups = ['G', 'H'];
+    b.groups = ['G', 'H'];
+    c.groups = ['G'];
+    expect(commonPrefix([a, b, c])).toEqual(['G']);
+    expect(units([a, b, c]).map((u) => u.map((i) => i.id))).toEqual([['a', 'b'], ['c']]);
+    expect(units([a, b]).length).toBe(2);
+    expect(pathOf({ ...c, groups: undefined, group: 'old' } as Item)).toEqual(['old']);
+  });
+
+  it('scales items about a corner, keeping text size', () => {
+    const r = rect('r', 10, 10, 20, 10);
+    scaleAbout(r, { x: 10, y: 10, w: 20, h: 10 }, 10, 10, 2);
+    expect([r.x, r.y, r.w, r.h]).toEqual([10, 10, 40, 20]);
+    const t = { id: 't', type: 'text', x: 20, y: 12, w: 8, h: 3, align: 'end', vertical: false } as unknown as Item;
+    scaleAbout(t, { x: 20, y: 12, w: 8, h: 3 }, 10, 10, 2);
+    // Right edge (28 → 46) and middle (13.5 → 17) follow; size does not.
+    expect([t.x + t.w, t.y + t.h / 2, t.w]).toEqual([46, 17, 8]);
   });
 });

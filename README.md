@@ -74,7 +74,7 @@ How it behaves:
 - Snapping with guides, align, distribute and match size.
 - Arrange panels in reading order.
 - **Format painter:** copy a panel's style (label, border, scale bar, adjustments, channels) or a text or shape style, and paste it onto others (Ctrl+Alt+C / Ctrl+Alt+V). Paste size, width or height, and swap two panels.
-- **Groups:** select a panel and its annotations and press Ctrl+G. A click selects the whole group, a second click picks one item. Align, distribute and match size treat each group as one unit.
+- **Groups:** select a panel and its annotations and press Ctrl+G. Groups can be nested. A click selects the whole group, and each further click goes one level in, down to a single item. Drag a group's corner handles to scale it (text keeps its size). Align, distribute, match size, arrange in grid and swap treat each group as one unit. Channel names, depth/time stamps and montage stamps are grouped with their panel automatically.
 - **Layers:** hide any item with the eye icon; hidden items are skipped in labels, export and checks.
 - **Lines and arrows:** filled, open, stealth, bar and dot heads at either end, with a size multiplier.
 - **Significance brackets:** `*`, `**`, `***`, `n.s.` or any p-value over a bar with end ticks; select two bars or panels first and the bracket spans them.
@@ -135,7 +135,7 @@ How it behaves:
 ![Checks and write-up: layout strings, Ctrl+K command palette, colour-blind preview, drafted figure legend, snapshots, export extras](docs/media/checks-and-writeup.gif)
 
 - **Preflight:** minimum font size, image resolution, page height, items off the page, uncalibrated scale bars, red/green merges, lines under 0.25 pt, panels that are almost but not quite aligned, mixed fonts and JPEG plots.
-- **Duplicate panels:** preflight warns when two panels, on any page, show the same image. It also catches copies that are rotated by a right angle, mirrored, recoloured or rescaled, and reused regions of one file. Zoom insets, different slices or frames of one stack, and split channels are not flagged.
+- **Duplicate panels:** preflight warns when two panels, on any page, show the same image. It also catches copies that are mirrored, recoloured or rescaled, and copies rotated by right angles or any other angle. It also flags a panel that is an enlarged part of another panel, even from a different file. Arbitrary angles and enlarged parts are searched in the background. Zoom insets, different slices or frames of one stack, and split channels are not flagged, and a copied page gets one summary line.
 - **Vision check:** preview the figure as seen with protanopia, deuteranopia or tritanopia, in grayscale or blurred (toolbar eye menu; preview only, never exported).
 - **Projects:** a `.pubfig` file is a ZIP of plain JSON plus your untouched originals, named by SHA-256.
 - Autosave (IndexedDB), with full undo and redo.

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { previewSource, sourceSize } from '../lib/assets';
+  import { pathOf, scaleAbout } from '../lib/groups';
   import { bbox, rotatePoint, snapRect, snapValue, unionBox, type Guide } from '../lib/layout';
   import type { ImageItem, Item, Rect } from '../lib/model';
   import { renderPage } from '../lib/render';
@@ -19,12 +20,16 @@
   const sel = $derived(new Set(editor.selection));
   /** Outline of every group that has a selected member. */
   const groupBoxes = $derived.by(() => {
-    const gs = new Set(editor.selected.map((i) => i.group).filter(Boolean));
-    return [...gs].flatMap((g) => {
-      const m = page.items.filter((i) => i.group === g && !i.hidden);
-      return m.length > 1 ? [{ id: g!, ...unionBox(m) }] : [];
+    const gs = new Map<string, number>();
+    for (const i of editor.selected) pathOf(i).forEach((g, k) => gs.set(g, k));
+    return [...gs].flatMap(([g, depth]) => {
+      const m = page.items.filter((i) => !i.hidden && pathOf(i)[depth] === g);
+      // Outer groups get the wider outline.
+      return m.length > 1 ? [{ id: g, pad: Math.max(0.4, 1.6 - 0.6 * depth), ...unionBox(m) }] : [];
     });
   });
+  /** Corner handles that scale a whole selected group. */
+  const groupBox = $derived(editor.selection.length > 1 && editor.selectedGroup && !editor.selected.some((i) => i.locked) ? unionBox(editor.selected) : null);
   const handleMm = $derived(7 / scale);
 
   const body = $derived.by(() => {
@@ -61,6 +66,7 @@
   // ---------- interactions ----------
   type Drag =
     | { kind: 'move'; start: { x: number; y: number }; orig: Map<string, { x: number; y: number }>; moved: boolean; clicked: string; fresh: boolean }
+    | { kind: 'gscale'; anchor: { x: number; y: number }; box: { x: number; y: number; w: number; h: number }; orig: Map<string, { x: number; y: number; w: number; h: number }>; moved: boolean }
     | { kind: 'resize'; id: string; handle: string; start: { x: number; y: number }; orig: Item; moved: boolean }
     | { kind: 'pan-crop'; id: string; start: { x: number; y: number }; orig: Rect; moved: boolean }
     | { kind: 'marquee'; start: { x: number; y: number }; additive: boolean; base: string[] }
@@ -110,6 +116,15 @@
     drag = { kind: 'resize', id: it.id, handle, start: toMm(e), orig: $state.snapshot(it) as Item, moved: false };
   }
 
+  function onGroupHandleDown(e: PointerEvent, corner: string) {
+    e.stopPropagation();
+    (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
+    const b = groupBox!;
+    const anchor = { x: corner.includes('w') ? b.x + b.w : b.x, y: corner.includes('n') ? b.y + b.h : b.y };
+    const orig = new Map(editor.selected.map((i) => [i.id, { x: i.x, y: i.y, w: i.w, h: i.h }]));
+    drag = { kind: 'gscale', anchor, box: { ...b }, orig, moved: false };
+  }
+
   function onBackgroundDown(e: PointerEvent) {
     if (e.button !== 0) return;
     (e.currentTarget as Element).setPointerCapture?.(e.pointerId);
@@ -138,6 +153,15 @@
         const o = drag.orig.get(i.id)!;
         i.x = o.x + dx + s.dx;
         i.y = o.y + dy + s.dy;
+      }
+    } else if (drag.kind === 'gscale') {
+      drag.moved = true;
+      const d = drag;
+      // Uniform scale about the opposite corner (keeps every panel's aspect).
+      const s = Math.max(0.1, Math.max(Math.abs(p.x - d.anchor.x) / d.box.w, Math.abs(p.y - d.anchor.y) / d.box.h));
+      for (const i of page.items) {
+        const o = d.orig.get(i.id);
+        if (o) scaleAbout(i, o, d.anchor.x, d.anchor.y, s);
       }
     } else if (drag.kind === 'resize') {
       drag.moved = true;
@@ -199,7 +223,7 @@
     if (drag?.kind === 'move' && !drag.moved && editor.item(drag.clicked)?.type === 'placeholder' && editor.selection.length <= 1)
       pickFor(drag.clicked);
     // A click (no drag) on a member of an existing multi-selection (or group) selects just that item.
-    if (drag?.kind === 'move' && !drag.moved && !drag.fresh && editor.selection.length > 1) editor.select([drag.clicked]);
+    if (drag?.kind === 'move' && !drag.moved && !drag.fresh && editor.selection.length > 1) editor.narrowTo(drag.clicked);
     if (drag && drag.kind !== 'marquee' && drag.moved) editor.commit();
     drag = null;
     guides = [];
@@ -460,7 +484,7 @@
           {/if}
         {/each}
         {#each groupBoxes as g (g.id)}
-          <rect class="group" x={g.x - 1} y={g.y - 1} width={g.w + 2} height={g.h + 2} stroke-width={1 / scale} stroke-dasharray="{4 / scale} {3 / scale}" />
+          <rect class="group" x={g.x - g.pad} y={g.y - g.pad} width={g.w + 2 * g.pad} height={g.h + 2 * g.pad} stroke-width={1 / scale} stroke-dasharray="{4 / scale} {3 / scale}" />
         {/each}
         {#each editor.selected as it (it.id)}
           {@const b = bbox(it)}
@@ -504,6 +528,21 @@
             </g>
           {/if}
         {/each}
+        {#if groupBox}
+          {#each [['nw', groupBox.x, groupBox.y, 'nwse-resize'], ['ne', groupBox.x + groupBox.w, groupBox.y, 'nesw-resize'], ['se', groupBox.x + groupBox.w, groupBox.y + groupBox.h, 'nwse-resize'], ['sw', groupBox.x, groupBox.y + groupBox.h, 'nesw-resize']] as [id, hx, hy, cur] (id)}
+            <rect
+              class="handle"
+              x={+hx - handleMm / 2}
+              y={+hy - handleMm / 2}
+              width={handleMm}
+              height={handleMm}
+              stroke-width={1 / scale}
+              style:cursor={cur}
+              onpointerdown={(e) => onGroupHandleDown(e, String(id))}
+              role="presentation"
+            ><title>Scale the group (text keeps its size)</title></rect>
+          {/each}
+        {/if}
         {#each guides as g, i (i)}
           {#if g.axis === 'x'}
             <line class="guide" x1={g.pos} y1={-500} x2={g.pos} y2={page.heightMm + 500} stroke-width={1 / scale} />

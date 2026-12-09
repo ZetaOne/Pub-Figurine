@@ -1,6 +1,7 @@
 // Format painter: copy one item's look (not its content or position) and apply
 // it to other items; swap two panels; paste a size.
 
+import { follow, mainOf, units } from './groups';
 import { sourceSize } from './assets';
 import { coverCrop } from './layout';
 import type { ImageItem, Item, ShapeItem, TextItem } from './model';
@@ -96,14 +97,24 @@ function refit(it: Item) {
 }
 
 /** Exchange the places (and sizes) of two items; images re-crop to their new box shape. */
-export function swapItems(a: Item, b: Item) {
+export function swapItems(a: Item, b: Item, ua: Item[] = [a], ub: Item[] = [b]) {
   const box = (i: Item) => ({ x: i.x, y: i.y, w: i.w, h: i.h, rotation: i.rotation });
   const ba = box(a), bb = box(b);
   Object.assign(a, bb);
   Object.assign(b, ba);
   refit(a);
   refit(b);
+  // The rest of each group goes with its panel.
+  follow(ua, a, ba);
+  follow(ub, b, bb);
   editor.commit();
+}
+
+/** Swap two selected panels, or two selected groups (by their main panels). */
+export function swapSelected(items: Item[]) {
+  const us = units(items);
+  if (us.length !== 2) return;
+  swapItems(mainOf(us[0]), mainOf(us[1]), us[0], us[1]);
 }
 
 /** Give the items the copied item's width and height (keeping their top-left corner). */

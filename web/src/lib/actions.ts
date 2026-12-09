@@ -1,5 +1,6 @@
 // Higher-level editing operations used by the inspector and menus.
 
+import { pathOf, setPath } from './groups';
 import { getAsset, sourceSize } from './assets';
 import { ensureFont, noteRecent } from './fonts.svelte';
 import { arrangeInGrid, gridCells, makePlaceholders, readingOrder, unionBox, type GridSpec, layoutCells, type LayoutArea } from './layout';
@@ -320,6 +321,16 @@ function cornerText(it: ImageItem, text: string, color: string, right = false, r
   return t;
 }
 
+/** Put annotations in their panel's group (making one if the panel has none). */
+export function joinGroup(panel: Item, items: Item[]) {
+  let p = pathOf(panel);
+  if (!p.length) {
+    p = [uid()];
+    setPath(panel, p);
+  }
+  for (const it of items) setPath(it, [...p]);
+}
+
 const hex = (c: [number, number, number]) => `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
 
 /** Channel names in their own colours, stacked in the panel's top-left corner. */
@@ -328,7 +339,9 @@ export function addChannelLabels(it: ImageItem) {
   const chans = it.channels?.channels.filter((c) => c.enabled) ?? [];
   if (!chans.length) return;
   const names = chans.map((c) => c.name || meta?.stack?.channelNames[c.index] || `Ch ${c.index + 1}`);
-  editor.addItems(chans.map((c, i) => cornerText(it, names[i], hex(c.color), false, i)));
+  const made = chans.map((c, i) => cornerText(it, names[i], hex(c.color), false, i));
+  joinGroup(it, made);
+  editor.addItems(made);
 }
 
 /** Time or depth of the panel's current stack position, top-right. */
@@ -337,7 +350,9 @@ export function addStamp(it: ImageItem, axis: 'z' | 't') {
   const ch = it.channels;
   if (!ch) return;
   const text = axis === 'z' && ch.zProject ? `${ch.zProject === 'max' ? 'Max' : 'Mean'} projection` : stampText(meta, axis, axis === 'z' ? ch.z : ch.t);
-  editor.addItems([cornerText(it, text, '#ffffff', true)]);
+  const t = cornerText(it, text, '#ffffff', true);
+  joinGroup(it, [t]);
+  editor.addItems([t]);
 }
 
 export interface MontageOpts {
@@ -378,7 +393,14 @@ export function montage(it: ImageItem, o: MontageOpts) {
   });
   for (const p of panels.slice(1)) made.push(p);
   if (o.stamps)
-    panels.forEach((p, k) => made.push(cornerText(p, stampText(meta, o.axis, idx[k]), '#ffffff', k === 0 && it.label.enabled && editor.project.style.labelPosition === 'inside')));
+    panels.forEach((p, k) => {
+      const t = cornerText(p, stampText(meta, o.axis, idx[k]), '#ffffff', k === 0 && it.label.enabled && editor.project.style.labelPosition === 'inside');
+      // Each slice keeps its own stamp: panel + stamp form a group (inside the panel's group, if any).
+      const inner = uid();
+      setPath(p, [...pathOf(p), inner]);
+      setPath(t, pathOf(p));
+      made.push(t);
+    });
   pg.items.splice(at, 1, panels[0]);
   pg.items.push(...made);
   editor.selection = panels.map((p) => p.id);

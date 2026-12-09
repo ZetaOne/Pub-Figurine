@@ -1,3 +1,4 @@
+import { follow, mainOf, units } from './groups';
 import { isLabelled, uid, type Item, type LabelFormat, type Labelled, type Page, type PlaceholderItem, type Rect } from './model';
 
 // ---------- panel labels ----------
@@ -148,32 +149,12 @@ export function unionBox(rs: Rect[]): Rect {
 
 export type AlignOp = 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom';
 
-/** Items split into units that move together: each group is one unit, every other item its own. */
-export function units(items: Item[]): Item[][] {
-  const out: Item[][] = [];
-  const byGroup = new Map<string, Item[]>();
-  for (const it of items) {
-    if (!it.group) out.push([it]);
-    else if (byGroup.has(it.group)) byGroup.get(it.group)!.push(it);
-    else {
-      const u = [it];
-      byGroup.set(it.group, u);
-      out.push(u);
-    }
-  }
-  return out;
-}
-
 const shift = (u: Item[], dx: number, dy: number) => {
   for (const it of u) {
     it.x += dx;
     it.y += dy;
   }
 };
-
-/** The unit's main item: its largest panel (or largest item). */
-const mainOf = (u: Item[]) =>
-  [...u].sort((a, b) => Number(b.type === 'image' || b.type === 'placeholder') - Number(a.type === 'image' || a.type === 'placeholder') || b.w * b.h - a.w * a.h)[0];
 
 export function align(items: Item[], op: AlignOp) {
   const us = units(items);
@@ -216,9 +197,13 @@ export function matchSize(items: Item[], dim: 'w' | 'h' | 'both') {
   const mains = units(items).map(mainOf);
   if (mains.length < 2) return;
   const ref = mains[0];
-  for (const it of mains.slice(1)) {
+  for (const [k, u] of units(items).entries()) {
+    if (!k) continue;
+    const it = mains[k];
+    const before = { x: it.x, y: it.y, w: it.w, h: it.h };
     if (dim !== 'h') it.w = ref.w;
     if (dim !== 'w') it.h = ref.h;
+    follow(u, it, before);
   }
 }
 
@@ -331,7 +316,11 @@ export function makePlaceholders(cells: Rect[]): PlaceholderItem[] {
  * item's aspect ratio; each row is as tall as its tallest item.
  */
 export function arrangeInGrid(items: Item[], cols: number, origin: { x: number; y: number }, cellW: number, gutter: number, labelSpace: number) {
-  const ordered = readingOrder(items);
+  // Groups are laid out by their main panel; the rest of each group follows it.
+  const us = units(items);
+  const mains = us.map(mainOf);
+  const before = mains.map((m) => ({ x: m.x, y: m.y, w: m.w, h: m.h }));
+  const ordered = readingOrder(mains);
   let y = origin.y + labelSpace;
   for (let i = 0; i < ordered.length; i += cols) {
     const row = ordered.slice(i, i + cols);
@@ -346,4 +335,7 @@ export function arrangeInGrid(items: Item[], cols: number, origin: { x: number; 
     });
     y += rowH + gutter + labelSpace;
   }
+  us.forEach((u, k) => follow(u, mains[k], before[k]));
 }
+
+export { units } from './groups';

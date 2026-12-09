@@ -1,8 +1,10 @@
 <script lang="ts">
   import { getAsset, previewSource } from '../lib/assets';
+  import { pathOf } from '../lib/groups';
   import { computeLabels } from '../lib/layout';
   import type { Item } from '../lib/model';
   import { duplicateIssues } from '../lib/duplicates';
+  import { dupState } from '../lib/dupState.svelte';
   import { preflight } from '../lib/preflight';
   import { plainText, renderPage } from '../lib/render';
   import { editor } from '../lib/store.svelte';
@@ -10,6 +12,7 @@
 
   const issues = $derived.by(() => {
     editor.assetVersion; // re-check once image data has loaded
+    dupState.version; // and when the background duplicate search reports
     return [...preflight(editor.project), ...duplicateIssues(editor.project)];
   });
   const counts = $derived({
@@ -85,7 +88,7 @@
             <Icon name={ICON[it.type]} size={15} />
             <span>{layerName(it)}</span>
             {#if it.type === 'image' && it.link}<i class="linked" title="Follows {it.link.path} in the linked folder"><Icon name="link" size={13} /></i>{/if}
-            {#if it.group}<i class="grp" title="In a group (Ctrl+Shift+G to ungroup)">group</i>{/if}
+            {#if pathOf(it).length}<i class="grp" title="In {pathOf(it).length > 1 ? `${pathOf(it).length} nested groups` : 'a group'} (Ctrl+Shift+G to ungroup)">group{pathOf(it).length > 1 ? ` ×${pathOf(it).length}` : ''}</i>{/if}
             {#if it.locked}<Icon name="lock" size={13} />{/if}
           </button>
           <button class="eye" title={it.hidden ? 'Show (hidden items are not exported)' : 'Hide'} aria-label={it.hidden ? 'Show layer' : 'Hide layer'} onclick={() => { it.hidden = !it.hidden || undefined; if (it.hidden) editor.selection = editor.selection.filter((x) => x !== it.id); editor.commit(); }}>
@@ -102,6 +105,7 @@
       {#if counts.error}<span class="badge err">{counts.error}</span>{/if}
       {#if counts.warn}<span class="badge warn">{counts.warn}</span>{/if}
     </h3>
+    {#if dupState.pending}<p class="note">Searching for reused panels at any angle… ({dupState.pending})</p>{/if}
     {#if !issues.length}
       <p class="ok"><Icon name="check" size={15} /> No problems found.</p>
     {/if}
@@ -115,6 +119,11 @@
 </div>
 
 <style>
+  .note {
+    font-size: 11.5px;
+    color: var(--muted, #667);
+    margin: 0 0 6px;
+  }
   .grp {
     font: 700 9.5px/1 system-ui, sans-serif;
     font-style: normal;

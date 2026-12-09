@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { units } from '../lib/groups';
   import {
     addBracket, addColorbar, addHeaders, columnCount, rowCount, addInset, applyPreset, arrangeSelected, clearPanel, createGrid, fitPageHeight, fitText, fitToCrop, mergeCells, resetCrop, setFigureFont, setTextFont, splitChannels,
   } from '../lib/actions';
@@ -9,7 +10,7 @@
   import { COLORMAPS } from '../lib/colormaps';
   import FontPicker from './FontPicker.svelte';
   import ColorField from './ColorField.svelte';
-  import { canPaste, clip, copyStyle, pasteHeight, pasteSize, pasteStyle, pasteWidth, swapItems } from '../lib/styleClip.svelte';
+  import { canPaste, clip, copyStyle, pasteHeight, pasteSize, pasteStyle, pasteWidth, swapSelected } from '../lib/styleClip.svelte';
   import { align, distribute, matchSize, parseLayout, type GridSpec } from '../lib/layout';
   import { PT_TO_MM, UNIT_UM, type ArrowHead, type ImageItem, type LabelFormat, type ScaleUnit } from '../lib/model';
   import { effectiveDpi } from '../lib/preflight';
@@ -543,7 +544,7 @@
       </div>
       <p class="note">Sizes match the first-selected item.</p>
       <div class="btns">
-        {#if items.length === 2}<button onclick={() => swapItems(items[0], items[1])} title="Exchange the two panels' places and sizes">Swap places</button>{/if}
+        {#if units(items).length === 2}<button onclick={() => swapSelected(items)} title="Exchange the two panels' (or groups') places and sizes">Swap places</button>{/if}
         {#if canPaste(items)}<button onclick={() => pasteStyle(items)} title="Ctrl+Alt+V">Paste style</button>{/if}
         {#if clip.value}
           <button onclick={() => pasteSize(items)}>Paste size</button>

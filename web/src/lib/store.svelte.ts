@@ -1,6 +1,7 @@
 // Editor state (Svelte 5 runes) with snapshot-based undo/redo and autosave.
 
 import { defaultChannels, onAssetsChanged, registerAsset } from './assets';
+import { commonPrefix, pathOf, setPath, units as groupUnits } from './groups';
 import { readingOrder } from './layout';
 import { defaultScaleBar, newPage, newProject, uid, type AssetMeta, type FileLink, type ImageItem, type Item, type Page, type PlaceholderItem, type Project } from './model';
 import { autosave } from './project';
@@ -148,37 +149,90 @@ class Editor {
     this.selection = ids;
   }
 
-  /** The ids plus every other member of their groups (page order kept). */
+  /** The ids plus every other member of their outermost groups. */
   withGroups(ids: string[]): string[] {
     const want = new Set(ids);
-    const groups = new Set(this.page.items.filter((i) => want.has(i.id) && i.group).map((i) => i.group));
-    if (!groups.size) return ids;
-    const extra = this.page.items.filter((i) => i.group && groups.has(i.group) && !want.has(i.id) && !i.hidden).map((i) => i.id);
+    const tops = new Set(this.page.items.filter((i) => want.has(i.id)).map((i) => pathOf(i)[0]).filter(Boolean));
+    if (!tops.size) return ids;
+    const extra = this.page.items.filter((i) => !want.has(i.id) && !i.hidden && tops.has(pathOf(i)[0])).map((i) => i.id);
     return [...ids, ...extra];
   }
 
-  /** Does the selection hold at least one group / items that could be grouped? */
-  get canUngroup() {
-    return this.selected.some((i) => i.group);
-  }
-  get canGroup() {
-    const s = this.selected;
-    return s.length > 1 && !(s.every((i) => i.group) && new Set(s.map((i) => i.group)).size === 1);
+  /** Visible members of the group whose path starts with `prefix`. */
+  #members(prefix: string[]): Item[] {
+    return this.page.items.filter((i) => !i.hidden && prefix.every((g, k) => pathOf(i)[k] === g));
   }
 
-  /** Group the selection (nested groups are flattened into the new one). */
+  /** Is the selection exactly one whole group? Returns its path. */
+  get selectedGroup(): string[] | null {
+    const s = this.selected;
+    const c = commonPrefix(s);
+    if (s.length < 2 || !c.length) return null;
+    return this.#members(c).length === s.length ? c : null;
+  }
+
+  /**
+   * A second click on an item of the selection: step one group level down
+   * towards that item (or select just it).
+   */
+  narrowTo(id: string) {
+    const it = this.item(id);
+    if (!it) return;
+    const g = this.selectedGroup;
+    const p = pathOf(it);
+    const level = g ? g.length : 0;
+    // A multi-selection of separate things: pick the clicked item's outermost group first.
+    const next = g ? p.slice(0, level + 1) : p.slice(0, 1);
+    if (next.length > level && next.length <= p.length) {
+      const m = this.#members(next);
+      if (m.length > 1 && m.length < this.selection.length) {
+        this.selection = m.map((i) => i.id);
+        return;
+      }
+    }
+    this.selection = [id];
+  }
+
+  get canGroup() {
+    // Already exactly one group: grouping again would only add a layer.
+    return groupUnits(this.selected).length > 1 && !this.selectedGroup;
+  }
+  get canUngroup() {
+    return !!this.selectedGroup || this.selected.some((i) => pathOf(i).length > commonPrefix(this.selected).length);
+  }
+
+  /** Group the selection; inside an open group the new group nests in it. */
   groupSelected() {
     if (!this.canGroup) return;
+    const sel = this.selected;
+    const c = commonPrefix(sel);
+    // Take whole sub-groups, so none is split.
+    const subs = new Set(sel.map((i) => pathOf(i)[c.length]).filter(Boolean));
+    const take = this.#members(c).filter((i) => this.selection.includes(i.id) || subs.has(pathOf(i)[c.length]));
     const g = uid();
-    for (const it of this.selected) it.group = g;
+    for (const it of take) {
+      const p = pathOf(it);
+      setPath(it, [...p.slice(0, c.length), g, ...p.slice(c.length)]);
+    }
+    this.selection = take.map((i) => i.id);
     this.commit();
-    this.flash(`Grouped ${this.selection.length} items — click once to pick the group, again to pick one item.`);
+    this.flash(`Grouped ${take.length} items — click once to pick the group, click again to go inside it.`);
   }
 
+  /** Dissolve the selected group (or each group in the selection), one level. */
   ungroupSelected() {
-    const gs = new Set(this.selected.map((i) => i.group).filter(Boolean));
-    if (!gs.size) return;
-    for (const it of this.page.items) if (it.group && gs.has(it.group)) it.group = undefined;
+    const g = this.selectedGroup;
+    if (g) {
+      for (const it of this.#members(g)) setPath(it, pathOf(it).filter((x, k) => !(k === g.length - 1 && x === g[g.length - 1])));
+    } else {
+      const level = commonPrefix(this.selected).length;
+      const gs = new Set(this.selected.map((i) => pathOf(i)[level]).filter(Boolean));
+      if (!gs.size) return;
+      for (const it of this.page.items) {
+        const p = pathOf(it);
+        if (gs.has(p[level])) setPath(it, p.filter((_, k) => k !== level));
+      }
+    }
     this.commit();
   }
 
@@ -203,8 +257,12 @@ class Editor {
   duplicateSelected() {
     // Copies of a group form a new group of their own.
     const regroup = new Map<string, string>();
-    const gid = (g?: string) => g && (regroup.get(g) ?? (regroup.set(g, uid()), regroup.get(g)));
-    const copies = this.selected.map((it) => ({ ...structuredClone($state.snapshot(it)), id: uid(), x: it.x + 3, y: it.y + 3, group: gid(it.group) }) as Item);
+    const gid = (g: string) => regroup.get(g) ?? (regroup.set(g, uid()), regroup.get(g)!);
+    const copies = this.selected.map((it) => {
+      const c = { ...structuredClone($state.snapshot(it)), id: uid(), x: it.x + 3, y: it.y + 3 } as Item;
+      setPath(c, pathOf(it).map(gid));
+      return c;
+    });
     this.addItems(copies);
   }
 
