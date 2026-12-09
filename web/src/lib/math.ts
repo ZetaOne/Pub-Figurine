@@ -18,12 +18,23 @@ export interface MathRender {
 export function texOf(it: Pick<TextItem, 'text' | 'align' | 'bold'>): string {
   const lines = it.text.split('\n').map((l) => l.trim()).filter((l, i, a) => l || a.length === 1);
   const one = (l: string) => {
-    const t = /(^|[^\\])\$/.test(l) ? `\\text{${l}}` : l;
+    const t = /(^|[^\\])\$/.test(l) ? `\\text{${escapeText(l)}}` : escapePercent(l);
     return it.bold ? `\\boldsymbol{${t}}` : t;
   };
   if (lines.length <= 1) return one(lines[0] ?? '');
   const col = it.align === 'start' ? 'l' : it.align === 'end' ? 'r' : 'c';
   return `\\begin{array}{${col}}${lines.map(one).join(' \\\\ ')}\\end{array}`;
+}
+
+/** `%` starts a TeX comment (silently dropping the rest of the line): make it a literal. */
+const escapePercent = (s: string) => s.replace(/(^|[^\\])%/g, '$1\\%').replace(/(^|[^\\])%/g, '$1\\%');
+
+/** Text with $…$ maths: `%`, `&` and `#` outside the maths are literal characters. */
+function escapeText(l: string): string {
+  return l
+    .split(/(?<!\\)\$/)
+    .map((part, i) => (i % 2 ? escapePercent(part) : part.replace(/(^|[^\\])([%&#])/g, '$1\\$2').replace(/(^|[^\\])([%&#])/g, '$1\\$2')))
+    .join('$');
 }
 
 /** Size (mm) of typeset maths at a font size in mm. */

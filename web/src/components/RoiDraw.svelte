@@ -29,7 +29,9 @@
     if (p.length < need) return;
     if (kind === 'rect' || kind === 'oval' || kind === 'line') p = [p[0], p[p.length - 1]];
     if (kind === 'freehand' && close) p = thin(p, 1.2 / scale);
-    const list = (item.rois ??= []);
+    // Assign, then read back: `??=` would return the plain array, not the reactive one.
+    if (!item.rois) item.rois = [];
+    const list = item.rois;
     const roi: Roi = {
       id: uid(),
       kind,

@@ -22,7 +22,8 @@
     try {
       for (const f of files) {
         const r = readImageJRois(f.name, new Uint8Array(await f.arrayBuffer()));
-        (item.rois ??= []).push(...r.rois.map((x) => ({ ...x, id: uid() })));
+        if (!item.rois) item.rois = [];
+        item.rois.push(...r.rois.map((x) => ({ ...x, id: uid() })));
         added += r.rois.length;
         skipped += r.skipped;
       }

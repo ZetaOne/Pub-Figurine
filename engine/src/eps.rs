@@ -42,6 +42,10 @@ fn ps_string(s: &str) -> String {
                 o.push(c);
             }
             c if c.is_ascii() && !c.is_ascii_control() => o.push(c),
+            '\u{2010}'..='\u{2015}' | '\u{2212}' => o.push('-'),
+            '\u{2018}' | '\u{2019}' => o.push('\''),
+            '\u{201C}' | '\u{201D}' => o.push('"'),
+            'µ' | 'μ' => o.push('u'),
             _ => o.push('?'),
         }
     }
@@ -469,5 +473,10 @@ mod tests {
         assert_eq!(f(2.5), "2.5");
         assert_eq!(f(1e-7), "0");
         assert_eq!(f(123456.0), "123456");
+    }
+
+    #[test]
+    fn titles_are_plain_ascii() {
+        assert_eq!(ps_string("Fig 1 — a (b) \\ 5 µm"), "(Fig 1 - a \\(b\\) \\\\ 5 um)");
     }
 }
