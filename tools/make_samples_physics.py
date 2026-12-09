@@ -273,7 +273,7 @@ def arnold():
     b = f'<image x="{x0}" y="{y0}" width="{w}" height="{h}" preserveAspectRatio="none" href="data:image/png;base64,{png_b64(rgb)}"/>'
     f, X, Y = frame(x0, y0, w, h, (0, 1), (0, 1), [0, 0.25, 0.5, 0.75, 1], [0, 0.5, 1], "Bare frequency Ω", "Coupling <tspan font-style='italic'>K</tspan>")
     b += f
-    for lab, om in [("0/1", 0.02), ("1/3", 1 / 3), ("1/2", 0.5), ("2/3", 2 / 3), ("1/1", 0.98)]:
+    for lab, om in [("0/1", 0.055), ("1/3", 1 / 3), ("1/2", 0.5), ("2/3", 2 / 3), ("1/1", 0.945)]:
         b += text(X(om), Y(0.9), lab, 9.5, extra='fill="#fff" font-weight="bold"' if lab in ("0/1", "1/1", "1/2") else 'font-weight="bold"')
     write("plot-arnold.svg", svg(W, H, b))
 

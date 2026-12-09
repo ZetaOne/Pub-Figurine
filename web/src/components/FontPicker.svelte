@@ -24,12 +24,31 @@
   let root: HTMLDivElement;
   let search = $state<HTMLInputElement>();
 
-  const byFamily = $derived(new Map([...BUNDLED, ...all].map((f) => [f.family, f])));
+  // Bundled entries win over the Google copies of Arimo/Tinos/Cousine.
+  const byFamily = $derived(new Map([...all, ...BUNDLED].map((f) => [f.family, f])));
+  const total = $derived(byFamily.size);
   const entry = (family: string): FontEntry => byFamily.get(family) ?? { family, id: '', cat: 's', weights: [400], italic: false, subsets: [] };
+
+  /** Popup is position:fixed so the scrolling inspector cannot clip it. */
+  let pos = $state({ top: 0, left: 0, width: 320, maxList: 360 });
+  function place() {
+    const r = root.getBoundingClientRect();
+    const width = Math.min(340, window.innerWidth - 16);
+    const left = Math.max(8, Math.min(r.right - width, window.innerWidth - width - 8));
+    const below = window.innerHeight - r.bottom - 12;
+    const above = r.top - 12;
+    const chrome = 150; // search, chips, footer
+    if (below >= 380 || below >= above) pos = { top: r.bottom + 4, left, width, maxList: Math.max(120, Math.min(360, below - chrome)) };
+    else {
+      const maxList = Math.max(120, Math.min(360, above - chrome));
+      pos = { top: r.top - 4 - (maxList + chrome), left, width, maxList };
+    }
+  }
 
   async function toggle() {
     open = !open;
     if (!open) return;
+    place();
     query = '';
     limit = 80;
     setTimeout(() => search?.focus(), 0);
@@ -50,8 +69,19 @@
     const close = (e: PointerEvent) => {
       if (open && !root.contains(e.target as Node)) open = false;
     };
+    // Close when anything outside the popup scrolls (the anchor would move away).
+    const onScroll = (e: Event) => {
+      if (open && !(e.target instanceof Node && root.contains(e.target))) open = false;
+    };
+    const onResize = () => open && place();
     window.addEventListener('pointerdown', close, true);
-    return () => window.removeEventListener('pointerdown', close, true);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('pointerdown', close, true);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', onResize);
+    };
   });
 
   const q = $derived(query.trim().toLowerCase());
@@ -116,13 +146,13 @@
     <svg width="12" height="12" viewBox="0 0 12 12"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" stroke-width="1.5" /></svg>
   </button>
   {#if open}
-    <div class="pop" role="listbox" tabindex="-1" onkeydown={onKey}>
-      <input bind:this={search} bind:value={query} placeholder="Search {all.length ? all.length + 3 : ''} fonts…" oninput={() => (limit = 80)} />
+    <div class="pop" role="listbox" tabindex="-1" onkeydown={onKey} style:top="{pos.top}px" style:left="{pos.left}px" style:width="{pos.width}px">
+      <input bind:this={search} bind:value={query} placeholder="Search {all.length ? total : ''} fonts…" oninput={() => (limit = 80)} />
       <div class="cats">
         <button class:on={cat === ''} onclick={() => (cat = '')}>All</button>
         {#each Object.entries(CAT_NAMES) as [k, n] (k)}<button class:on={cat === k} onclick={() => (cat = k as FontCat)}>{n}</button>{/each}
       </div>
-      <div class="list">
+      <div class="list" style:max-height="{pos.maxList}px">
         {#if defaultLabel && !q}
           <button class="row" class:sel={value === undefined} onclick={() => pick(undefined)}><span class="name">{defaultLabel}</span><small>{editor.project.style.fontFamily}</small></button>
         {/if}
@@ -147,6 +177,7 @@
     position: relative;
   }
   .current {
+    color: var(--fg);
     width: 100%;
     display: flex;
     align-items: center;
@@ -167,11 +198,14 @@
     font-size: 11px;
   }
   .pop {
-    position: absolute;
-    z-index: 40;
-    top: calc(100% + 4px);
-    right: 0;
-    width: 320px;
+    position: fixed;
+    z-index: 80;
+    /* reset styles inherited from inspector field labels */
+    color: var(--fg);
+    font-weight: 400;
+    font-size: 13px;
+    text-transform: none;
+    letter-spacing: normal;
     background: #fff;
     border-radius: 12px;
     box-shadow: 0 14px 40px rgba(22, 26, 43, 0.22);
@@ -201,7 +235,6 @@
     border-color: var(--fg);
   }
   .list {
-    max-height: 360px;
     overflow: auto;
     margin: 0 -4px;
   }
