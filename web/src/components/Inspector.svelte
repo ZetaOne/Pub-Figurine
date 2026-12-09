@@ -1,9 +1,9 @@
 <script lang="ts">
   import {
-    addInset, applyPreset, arrangeSelected, clearPanel, createGrid, fitPageHeight, fitText, fitToCrop, mergeCells, resetCrop, splitChannels,
+    addInset, applyPreset, arrangeSelected, clearPanel, createGrid, fitPageHeight, fitText, fitToCrop, mergeCells, resetCrop, setFigureFont, setTextFont, splitChannels,
   } from '../lib/actions';
   import { getAsset } from '../lib/assets';
-  import { FONT_FAMILIES } from '../lib/engine';
+  import FontPicker from './FontPicker.svelte';
   import { align, distribute, matchSize, type GridSpec } from '../lib/layout';
   import { PT_TO_MM, type ImageItem, type LabelFormat } from '../lib/model';
   import { effectiveDpi } from '../lib/preflight';
@@ -100,12 +100,10 @@
 
     <section>
       <h3>Figure style</h3>
-      <label class="field"
+      <div class="field"
         >Font
-        <select bind:value={st.fontFamily} onchange={commit}>
-          {#each FONT_FAMILIES as f (f)}<option value={f}>{f}{f === 'Arimo' ? ' (Arial/Helvetica metrics)' : f === 'Tinos' ? ' (Times metrics)' : ' (Courier metrics)'}</option>{/each}
-        </select>
-      </label>
+        <FontPicker value={st.fontFamily} onpick={(f) => f && setFigureFont(f)} />
+      </div>
       <div class="grid2">
         <label class="field"
           >Labels
@@ -297,6 +295,10 @@
       <section>
         <h3>Text</h3>
         <textarea bind:this={textArea} rows="3" bind:value={one.text} oninput={() => fitText(one)} onchange={commit}></textarea>
+        <div class="field"
+          >Font
+          <FontPicker value={one.fontFamily} defaultLabel="Figure font" onpick={(f) => setTextFont(one, f)} />
+        </div>
         <p class="note">Superscript: <code>µm^2</code>, <code>Ca^&#123;2+&#125;</code> · subscript: <code>H_&#123;2&#125;O</code> · literal: <code>\^</code></p>
         <div class="grid2">
           <NumField label="Size" unit="pt" bind:value={one.sizePt} min={1} step={0.5} onset={(v) => { one.sizePt = v; fitText(one); }} />

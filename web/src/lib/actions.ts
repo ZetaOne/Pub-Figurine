@@ -1,6 +1,7 @@
 // Higher-level editing operations used by the inspector and menus.
 
 import { getAsset, sourceSize } from './assets';
+import { ensureFont, noteRecent } from './fonts.svelte';
 import { arrangeInGrid, gridCells, makePlaceholders, readingOrder, unionBox, type GridSpec } from './layout';
 import { PT_TO_MM, uid, type ImageItem, type Item, type PlaceholderItem, type TextItem } from './model';
 import { presetById } from './presets';
@@ -208,5 +209,32 @@ export function resetCrop(it: ImageItem) {
 export function sortReadingOrder() {
   const pg = editor.page;
   pg.items = readingOrder(pg.items);
+  editor.commit();
+}
+
+/** Switch the figure font (downloads it first), refitting text that uses it. */
+export async function setFigureFont(family: string) {
+  const ok = await ensureFont(family);
+  if (!ok) {
+    editor.flash(`Could not load “${family}” — check your connection. Keeping ${editor.project.style.fontFamily}.`);
+    return;
+  }
+  editor.project.style.fontFamily = family;
+  for (const pg of editor.project.pages) for (const it of pg.items) if (it.type === 'text' && !it.fontFamily) fitText(it);
+  noteRecent(family);
+  editor.commit();
+}
+
+/** Give one text box its own font (undefined = back to the figure font). */
+export async function setTextFont(it: TextItem, family: string | undefined) {
+  if (family && !(await ensureFont(family))) {
+    editor.flash(`Could not load “${family}” — check your connection.`);
+    return;
+  }
+  if (family === editor.project.style.fontFamily) family = undefined;
+  if (family) it.fontFamily = family;
+  else delete it.fontFamily;
+  fitText(it);
+  if (family) noteRecent(family);
   editor.commit();
 }

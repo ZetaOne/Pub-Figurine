@@ -13,9 +13,12 @@ export { autoLevels, autoRange, composite, decodeTiff, iccInfo, processImage, tr
 
 export const FONT_FAMILIES = ['Arimo', 'Tinos', 'Cousine'] as const;
 const FONT_STYLES = ['Regular', 'Bold', 'Italic', 'BoldItalic'];
-export const FONT_URLS = FONT_FAMILIES.flatMap((f) =>
-  FONT_STYLES.map((s) => `${import.meta.env.BASE_URL}fonts/${f}-${s}.ttf`),
-);
+/** Symbol fallback (kets, arrows, operators), SIL OFL, subset to the maths blocks. */
+const MATH_FONT_URL = `${import.meta.env.BASE_URL}fonts/NotoSansMath-Regular.ttf`;
+export const FONT_URLS = [
+  ...FONT_FAMILIES.flatMap((f) => FONT_STYLES.map((s) => `${import.meta.env.BASE_URL}fonts/${f}-${s}.ttf`)),
+  MATH_FONT_URL,
+];
 
 /** Register the bundled fonts with the browser (so on-screen = exported). */
 export async function loadWebFonts(): Promise<void> {
@@ -25,7 +28,9 @@ export async function loadWebFonts(): Promise<void> {
       const style = s.includes('Italic') ? 'italic' : 'normal';
       return `@font-face{font-family:'${f}';src:url('${import.meta.env.BASE_URL}fonts/${f}-${s}.ttf') format('truetype');font-weight:${weight};font-style:${style};font-display:block}`;
     }),
-  ).join('\n');
+  )
+    .concat(`@font-face{font-family:'Noto Sans Math';src:url('${MATH_FONT_URL}') format('truetype');font-display:swap}`)
+    .join('\n');
   const el = document.createElement('style');
   el.textContent = css;
   document.head.appendChild(el);
@@ -72,7 +77,15 @@ function getWorker(): Worker {
     worker = null;
   };
   worker.postMessage({ id: -1, op: 'init', fonts: FONT_URLS });
+  for (const bytes of extraFonts) worker.postMessage({ id: -2, op: 'font', bytes });
   return worker;
+}
+
+/** Fonts downloaded at run time; replayed if the worker is restarted. */
+const extraFonts: Uint8Array[] = [];
+export function addExportFont(bytes: Uint8Array) {
+  extraFonts.push(bytes);
+  worker?.postMessage({ id: -2, op: 'font', bytes });
 }
 
 export function runExport<T = Uint8Array>(req: ExportRequest): Promise<T> {

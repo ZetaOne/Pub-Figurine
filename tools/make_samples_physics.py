@@ -5,6 +5,7 @@ closed-form result computed here (no third-party figures). Needs numpy + Pillow.
     python tools/make_samples_physics.py web/public/samples
 """
 import base64
+import zlib
 import io
 import math
 import sys
@@ -110,7 +111,7 @@ def write(name, s):
 
 
 def colorbar(x, y, w, h, cmap, lo, hi, label, ticks):
-    gid = f"cb{abs(hash((x, y, label))) % 99999}"
+    gid = f"cb{zlib.crc32(repr((x, y, label)).encode()) % 99999}"  # deterministic across runs
     stops = "".join(f'<stop offset="{p}" stop-color="{c}"/>' for p, c in cmap.stops)
     s = f'<defs><linearGradient id="{gid}" x1="0" y1="1" x2="0" y2="0">{stops}</linearGradient></defs>'
     s += f'<rect x="{x}" y="{y}" width="{w}" height="{h}" fill="url(#{gid})" stroke="{INK}" stroke-width="0.8"/>'
@@ -121,14 +122,14 @@ def colorbar(x, y, w, h, cmap, lo, hi, label, ticks):
     return s
 
 
-def heat_svg(a, cmap, lo, hi, W, H, xr, yr, xt, yt, xlab, ylab, cblabel, cbt, name, origin_lower=True):
+def heat_svg(a, cmap, lo, hi, W, H, xr, yr, xt, yt, xlab, ylab, cblabel, cbt, name, origin_lower=True, overlay=None):
     x0, y0, w, h = 48, 12, W - 48 - 64, H - 12 - 40
     rgb = cmap((a - lo) / (hi - lo))
     if origin_lower:
         rgb = rgb[::-1]
     b = f'<image x="{x0}" y="{y0}" width="{w}" height="{h}" preserveAspectRatio="none" href="data:image/png;base64,{png_b64(rgb)}"/>'
-    f, _, _ = frame(x0, y0, w, h, xr, yr, xt, yt, xlab, ylab)
-    b += f + colorbar(x0 + w + 10, y0, 9, h, cmap, lo, hi, cblabel, cbt)
+    f, X, Y = frame(x0, y0, w, h, xr, yr, xt, yt, xlab, ylab)
+    b += (overlay(X, Y) if overlay else "") + f + colorbar(x0 + w + 10, y0, 9, h, cmap, lo, hi, cblabel, cbt)
     write(name, svg(W, H, b))
 
 

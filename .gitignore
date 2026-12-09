@@ -6,3 +6,4 @@ web/public/pkg/
 web/src/pkg/
 .DS_Store
 *.log
+__pycache__/

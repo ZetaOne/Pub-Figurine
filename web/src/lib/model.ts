@@ -113,6 +113,8 @@ export interface TextItem extends Base {
   align: 'start' | 'middle' | 'end';
   /** Rotate by -90° (vertical axis-style label). */
   vertical: boolean;
+  /** Own font; unset = the figure font. */
+  fontFamily?: string;
 }
 
 export interface ShapeItem extends Base {

@@ -23,6 +23,11 @@ self.onmessage = async (ev: MessageEvent) => {
     ready = setup(msg.fonts);
     return;
   }
+  if (msg.op === 'font') {
+    await ready;
+    engine?.addFont(msg.bytes);
+    return;
+  }
   try {
     await ready;
     if (!engine) throw new Error('engine not initialised');

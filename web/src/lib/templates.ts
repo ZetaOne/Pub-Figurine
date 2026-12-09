@@ -50,6 +50,21 @@ export const SAMPLES: Record<string, { w: number; h: number; um?: number }> = {
   'plot-raster.svg': { w: 340, h: 260 },
   'plot-trajectories.svg': { w: 300, h: 250 },
   'schematic-ei.svg': { w: 300, h: 220 },
+  // Quantum mechanics (tools/make_samples_quantum.py)
+  'orbital-3s.png': { w: 360, h: 360 },
+  'orbital-2p.png': { w: 360, h: 360 },
+  'orbital-3d.png': { w: 360, h: 360 },
+  'orbital-4f.png': { w: 360, h: 360 },
+  'plot-qho.svg': { w: 300, h: 260 },
+  'plot-radial.svg': { w: 300, h: 250 },
+  'plot-tunnel.svg': { w: 340, h: 250 },
+  'plot-wigner.svg': { w: 320, h: 260 },
+  'plot-density.svg': { w: 260, h: 250 },
+  'plot-chevron.svg': { w: 330, h: 250 },
+  'plot-rabi.svg': { w: 300, h: 240 },
+  'plot-bands.svg': { w: 240, h: 250 },
+  'plot-dos.svg': { w: 140, h: 250 },
+  'plot-crossing.svg': { w: 300, h: 240 },
 };
 
 export const sampleUrl = (name: string) => `${import.meta.env.BASE_URL}samples/${name}`;
@@ -99,7 +114,7 @@ export interface Template {
   style?: Partial<Pick<Style, 'labelBold' | 'labelSizePt' | 'labelFormat' | 'textSizePt'>>;
 }
 
-export const CATEGORIES = ['Biology', 'Physics & maths', 'Neuroscience', 'Books & theses', 'Slides'] as const;
+export const CATEGORIES = ['Biology', 'Physics & maths', 'Quantum', 'Neuroscience', 'Books & theses', 'Slides'] as const;
 export type Category = (typeof CATEGORIES)[number];
 
 const aspect = (sample: string) => SAMPLES[sample].w / SAMPLES[sample].h;
@@ -169,6 +184,15 @@ const thesis1 = fitRow([{ sample: 'fluo-merge.jpg', bar: 10 }, 'plot-bars.svg', 
 const thesis2 = fitRow(['plot-phase.svg', 'plot-raster.svg', 'plot-trajectories.svg'], bottom(thesis1) + 6, 148);
 const slideR1 = fitRow([{ sample: 'plot-phase.svg', label: false }, { sample: 'plot-kuramoto.svg', label: false }], 44, 149, 176, 6);
 const slideR2 = fitRow([{ sample: 'plot-avalanche.svg', label: false }, { sample: 'plot-magnetisation.svg', label: false }], bottom(slideR1) + 6, 149, 176, 6);
+const orbRow = fitRow(
+  ['orbital-3s.png', { sample: 'orbital-2p.png', label: false }, { sample: 'orbital-3d.png', label: false }, { sample: 'orbital-4f.png', label: false }, 'plot-radial.svg'],
+  7,
+  176,
+);
+const qubitRow = fitRow(['plot-chevron.svg', 'plot-rabi.svg', 'plot-density.svg'], 4, 176);
+const bandRow = fitRow(['plot-bands.svg', { sample: 'plot-dos.svg', label: false }], 4, 84, 1, 0.5);
+const qdynRow = fitRow(['plot-tunnel.svg', 'plot-qho.svg', 'plot-crossing.svg'], 4, 168);
+const qbookRow = fitRow(['plot-qho.svg', 'plot-crossing.svg'], 4, 138, 1, 4);
 const PRL_K = 84 / 320; // plot-magnetisation px -> mm in the PRL template
 
 export const TEMPLATES: Template[] = [
@@ -392,6 +416,90 @@ export const TEMPLATES: Template[] = [
     heightMm: bottom(siamRow) + 1,
     style: plain,
     panels: siamRow,
+  },
+  {
+    id: 'qm-orbitals',
+    name: 'Hydrogen orbitals',
+    blurb: 'Probability densities of 3s, 2p, 3d and 4f states next to the radial distributions.',
+    category: 'Quantum',
+    tags: ['Atomic physics', 'APS · double column'],
+    presetId: 'aps-2',
+    widthMm: 178,
+    heightMm: bottom(orbRow) + 1,
+    style: plain,
+    panels: orbRow,
+    texts: (['3s', '2p_{z}', '3d_{z²}', '4f_{z³}'] as const).map((t, i) => ({ text: t, x: orbRow[i].x + orbRow[i].w / 2, y: 1.8, align: 'middle' as const })),
+  },
+  {
+    id: 'qm-qubit',
+    name: 'Qubit characterisation',
+    blurb: 'Rabi chevron, damped Rabi oscillations with fit, and the reconstructed two-qubit density matrix.',
+    category: 'Quantum',
+    tags: ['Quantum information', 'APS · double column'],
+    presetId: 'aps-2',
+    widthMm: 178,
+    heightMm: bottom(qubitRow) + 1,
+    style: plain,
+    panels: qubitRow,
+  },
+  {
+    id: 'qm-wigner',
+    name: 'Wigner function + tomography',
+    blurb: 'Single-column quantum-optics figure: cat-state Wigner function above a density-matrix plot.',
+    category: 'Quantum',
+    tags: ['Quantum optics', 'APS · single column'],
+    presetId: 'aps-1',
+    widthMm: 86,
+    heightMm: 4 + 84 / (320 / 260) + 5 + 70 / (260 / 250) + 1,
+    style: plain,
+    panels: [
+      { x: 1, y: 4, w: 84, h: 84 / (320 / 260), sample: 'plot-wigner.svg' },
+      { x: 8, y: 4 + 84 / (320 / 260) + 5, w: 70, h: 70 / (260 / 250), sample: 'plot-density.svg' },
+    ],
+  },
+  {
+    id: 'qm-bands',
+    name: 'Band structure + DOS',
+    blurb: 'Dispersion along high-symmetry lines with the density of states sharing its energy axis.',
+    category: 'Quantum',
+    tags: ['Condensed matter', 'APS · single column'],
+    presetId: 'aps-1',
+    widthMm: 86,
+    heightMm: bottom(bandRow) + 1,
+    style: plain,
+    panels: bandRow,
+  },
+  {
+    id: 'qm-dynamics',
+    name: 'Quantum dynamics',
+    blurb: 'Wave-packet tunnelling in space–time, oscillator eigenstates and an avoided crossing.',
+    category: 'Quantum',
+    tags: ['Quantum mechanics', 'AIP · double column'],
+    presetId: 'aip-2',
+    widthMm: 170,
+    heightMm: bottom(qdynRow) + 1,
+    style: plain,
+    panels: qdynRow,
+  },
+  {
+    id: 'qm-textbook',
+    name: 'Textbook: oscillator & two-level system',
+    blurb: 'A lecture-notes figure with eigenstates in the potential and an avoided crossing, captioned.',
+    category: 'Books & theses',
+    tags: ['Textbook', '7 × 10 in · 140 mm'],
+    presetId: 'book-7x10',
+    widthMm: 140,
+    heightMm: bottom(qbookRow) + 13,
+    style: plain,
+    panels: qbookRow,
+    texts: [
+      {
+        text: 'Figure 2.5  (a) The first six harmonic-oscillator eigenstates drawn at their energies\nE_{n} = (n + ½)ℏω. (b) Coupling g_{0} turns the crossing of two levels into an avoided crossing.',
+        x: 1,
+        y: bottom(qbookRow) + 3,
+        size: 8,
+      },
+    ],
   },
   {
     id: 'network-model',

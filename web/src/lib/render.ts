@@ -23,8 +23,12 @@ export function umPerPxOf(item: ImageItem, project: Project): number | undefined
   return item.umPerPx ?? project.assets[item.assetId]?.umPerPx;
 }
 
+/** Quoted family with Arimo, then the maths symbol font, as fallbacks (same order as the exporter). */
+export const familyList = (family: string) =>
+  `${family === 'Arimo' ? 'Arimo' : `'${family.replace(/['"\\]/g, '')}', Arimo`}, 'Noto Sans Math'`;
+
 function fontAttrs(family: string, sizePt: number, bold: boolean, italic: boolean) {
-  return `font-family="${esc(family)}" font-size="${n(sizePt * PT_TO_MM)}"${bold ? ' font-weight="bold"' : ''}${italic ? ' font-style="italic"' : ''}`;
+  return `font-family="${esc(familyList(family))}" font-size="${n(sizePt * PT_TO_MM)}"${bold ? ' font-weight="bold"' : ''}${italic ? ' font-style="italic"' : ''}`;
 }
 
 function renderImage(it: ImageItem, project: Project, page: Page, opts: RenderOptions): string {
@@ -160,7 +164,7 @@ export const plainText = (s: string) => s.split('\n').map((l) => parseRich(l).ma
 function renderText(it: TextItem, project: Project): string {
   const fs = it.sizePt * PT_TO_MM;
   const lines = it.text.split('\n');
-  const attrs = `${fontAttrs(project.style.fontFamily, it.sizePt, it.bold, it.italic)} fill="${esc(it.color)}" text-anchor="${it.align}"`;
+  const attrs = `${fontAttrs(it.fontFamily ?? project.style.fontFamily, it.sizePt, it.bold, it.italic)} fill="${esc(it.color)}" text-anchor="${it.align}"`;
   if (it.vertical) {
     const cx = it.x + it.w / 2, cy = it.y + it.h / 2;
     const total = lines.length * fs * LINE_HEIGHT;
@@ -269,13 +273,14 @@ export function renderPage(page: Page, project: Project, opts: RenderOptions): s
 
 /** Approximate text box size (mm) using the loaded web font. */
 let measureCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null = null;
-export function measureText(it: Pick<TextItem, 'text' | 'sizePt' | 'bold' | 'italic'>, family: string): { w: number; h: number } {
+export function measureText(it: Pick<TextItem, 'text' | 'sizePt' | 'bold' | 'italic'> & { fontFamily?: string }, family: string): { w: number; h: number } {
+  family = it.fontFamily ?? family;
   measureCtx ??= new OffscreenCanvas(1, 1).getContext('2d');
   const px = 100;
   const lines = it.text.split('\n');
   let w = 0;
   if (measureCtx) {
-    measureCtx.font = `${it.italic ? 'italic ' : ''}${it.bold ? 'bold ' : ''}${px}px '${family}'`;
+    measureCtx.font = `${it.italic ? 'italic ' : ''}${it.bold ? 'bold ' : ''}${px}px ${familyList(family)}`;
     for (const l of lines) {
       let lw = 0;
       for (const r of parseRich(l)) lw += measureCtx.measureText(r.text).width * (r.script ? SCRIPT_SCALE : 1);

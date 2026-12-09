@@ -74,15 +74,94 @@ impl Default for Engine {
     }
 }
 
+/// Glyph fallback that first looks in other faces of the *same* family.
+/// Web fonts arrive split by script (Latin, Greek, maths…), each a separate
+/// face with the same family name; a Greek letter in Roboto text should come
+/// from Roboto's Greek file, not from whichever font happens to be loaded first.
+fn same_family_fallback(c: char, used: &[fontdb::ID], dbm: &mut Arc<fontdb::Database>) -> Option<fontdb::ID> {
+    let db: &fontdb::Database = dbm;
+    let base = db.face(*used.first()?)?;
+    let family = base.families.first().map(|f| f.0.as_str());
+    let same = |f: &fontdb::FaceInfo| family.is_some_and(|n| f.families.iter().any(|x| x.0 == n));
+    for exact in [true, false] {
+        for face in db.faces() {
+            if used.contains(&face.id) || !same(face) {
+                continue;
+            }
+            if exact && (face.style != base.style || face.weight != base.weight) {
+                continue;
+            }
+            if db.with_face_data(face.id, |d, i| ttf_parser::Face::parse(d, i).ok().and_then(|f| f.glyph_index(c)).is_some()) == Some(true) {
+                return Some(face.id);
+            }
+        }
+    }
+    (usvg::FontResolver::default_fallback_selector())(c, used, dbm)
+}
+
 // ---------- plain Rust core ----------
 impl Engine {
     fn parse(&self, svg: &str) -> R<usvg::Tree> {
         let opt = usvg::Options {
             fontdb: self.fontdb.clone(),
             font_family: DEFAULT_FAMILY.into(),
+            font_resolver: usvg::FontResolver {
+                select_font: usvg::FontResolver::default_font_selector(),
+                select_fallback: Box::new(same_family_fallback),
+            },
             ..Default::default()
         };
-        usvg::Tree::from_str(svg, &opt).map_err(|e| e.to_string())
+        let svg = self.replace_uncovered(svg);
+        usvg::Tree::from_str(&svg, &opt).map_err(|e| e.to_string())
+    }
+
+    /// usvg stops resolving fallbacks at the first character *no* font has,
+    /// leaving every later glyph of that line as a missing box. So replace
+    /// such characters in text content with □ first (and drop invisible
+    /// format characters such as zero-width spaces and variation selectors).
+    fn replace_uncovered<'a>(&self, svg: &'a str) -> std::borrow::Cow<'a, str> {
+        if svg.is_ascii() {
+            return svg.into();
+        }
+        let covered = |c: char| {
+            self.fontdb.faces().any(|f| {
+                self.fontdb
+                    .with_face_data(f.id, |d, i| ttf_parser::Face::parse(d, i).ok().and_then(|ff| ff.glyph_index(c)).is_some())
+                    .unwrap_or(false)
+            })
+        };
+        let invisible = |c: char| matches!(c, '\u{200B}'..='\u{200F}' | '\u{2060}'..='\u{206F}' | '\u{FE00}'..='\u{FE0F}' | '\u{FEFF}');
+        let mut verdict: std::collections::HashMap<char, Option<char>> = std::collections::HashMap::new();
+        let mut in_tag = false;
+        let mut changed = false;
+        let mut out = String::with_capacity(svg.len());
+        for c in svg.chars() {
+            match c {
+                '<' => in_tag = true,
+                '>' => in_tag = false,
+                _ => {}
+            }
+            if in_tag || c.is_ascii() || c.is_whitespace() {
+                out.push(c);
+                continue;
+            }
+            let r = *verdict.entry(c).or_insert_with(|| {
+                if invisible(c) {
+                    None
+                } else if covered(c) {
+                    Some(c)
+                } else {
+                    Some(if covered('□') { '□' } else { '?' })
+                }
+            });
+            if r != Some(c) {
+                changed = true;
+            }
+            if let Some(r) = r {
+                out.push(r);
+            }
+        }
+        if changed { out.into() } else { svg.into() }
     }
 
     pub fn set_cmyk_profile_core(&mut self, icc: Vec<u8>) -> R<String> {
@@ -361,4 +440,37 @@ pub fn icc_info(icc: &[u8]) -> Vec<String> {
         String::from_utf8_lossy(&icc[16..20]).trim().to_string(),
         color::icc_description(icc),
     ]
+}
+
+#[cfg(test)]
+mod font_tests {
+    use super::*;
+
+    fn engine() -> Engine {
+        let mut e = Engine::new();
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../web/public/fonts/");
+        for f in ["Arimo-Regular.ttf", "NotoSansMath-Regular.ttf"] {
+            e.add_font(std::fs::read(format!("{dir}{f}")).unwrap());
+        }
+        e
+    }
+
+    #[test]
+    fn uncovered_chars_are_replaced_only_in_text() {
+        let e = engine();
+        let svg = "<svg font-family=\"Ünïcode\"><text>|0⟩ ≈ ħω \u{1F600} a\u{200B}b</text></svg>";
+        let out = e.replace_uncovered(svg);
+        // ⟩ and ≈ come from the maths font, ħ from Arimo; the emoji has no font.
+        assert_eq!(out, "<svg font-family=\"Ünïcode\"><text>|0⟩ ≈ ħω □ ab</text></svg>");
+        assert!(matches!(e.replace_uncovered("<svg><text>plain</text></svg>"), std::borrow::Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn same_family_fallback_prefers_matching_family() {
+        let e = engine();
+        let mut db = e.fontdb.clone();
+        let arimo = db.faces().find(|f| f.families[0].0 == "Arimo").unwrap().id;
+        let id = same_family_fallback('⟩', &[arimo], &mut db).unwrap();
+        assert_eq!(db.face(id).unwrap().families[0].0, "Noto Sans Math");
+    }
 }

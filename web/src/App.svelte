@@ -4,6 +4,7 @@
   import ExportDialog from './components/ExportDialog.svelte';
   import ScriptPanel from './components/ScriptPanel.svelte';
   import StartPage from './components/StartPage.svelte';
+  import { ensureFont, fonts, usedFonts } from './lib/fonts.svelte';
   import Inspector from './components/Inspector.svelte';
   import Icon from './components/Icon.svelte';
   import Sidebar from './components/Sidebar.svelte';
@@ -20,6 +21,17 @@
   let showAbout = $state(false);
   let showShapes = $state(false);
   let showStart = $state(true);
+
+  // Download any Google Font the open figure uses (cached after the first time).
+  $effect(() => {
+    for (const f of usedFonts(editor.project)) {
+      const st = fonts.status[f];
+      if (st !== 'ready' && st !== 'loading' && st !== 'error')
+        ensureFont(f).then((ok) => {
+          if (!ok) editor.flash(`Font “${f}” could not be downloaded — the preview and exports fall back to Arimo.`, 6000);
+        });
+    }
+  });
   let started = $state(false);
   const presetLabel = $derived.by(() => {
     const p = presetById(editor.page.presetId);
@@ -236,7 +248,7 @@
       <ul>
         <li><b>Save</b> downloads a <code>.pubfig</code> project: a ZIP with your layout (JSON) and the untouched original images.</li>
         <li>Work is also autosaved in this browser. Clearing site data removes it, so save important projects.</li>
-        <li>Fonts: Arimo, Tinos and Cousine (SIL OFL), metric-compatible with Arial, Times and Courier.</li>
+        <li>Fonts: Arimo, Tinos and Cousine (SIL OFL) are built in, metric-compatible with Arial, Times and Courier. Any Google Font (SIL OFL / Apache) can be picked; it downloads from jsDelivr (Fontsource) on first use and is embedded in exports.</li>
       </ul>
       <p class="muted">Licensed MIT OR Apache-2.0 · <a href="https://github.com/ZetaOne/Pub-Figurine" target="_blank" rel="noreferrer">Source on GitHub</a></p>
       <button onclick={() => (showAbout = false)}>Close</button>

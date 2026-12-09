@@ -19,6 +19,7 @@ png = "0.18"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 weezl = "0.2"
 tiff = "0.11"
+ttf-parser = { version = "0.25", default-features = false, features = ["std", "opentype-layout", "apple-layout", "variable-fonts", "glyph-names"] }
 moxcms = { version = "0.9", default-features = false, features = ["lut"] }
 lopdf = { version = "0.48", default-features = false, features = ["wasm_js"] }
 serde = { version = "1", features = ["derive"] }

@@ -680,6 +680,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tiff",
+ "ttf-parser",
  "usvg",
  "wasm-bindgen",
  "weezl 0.2.1",
