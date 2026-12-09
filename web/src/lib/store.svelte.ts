@@ -4,6 +4,7 @@ import { defaultChannels, onAssetsChanged, registerAsset } from './assets';
 import { readingOrder } from './layout';
 import { defaultScaleBar, newPage, newProject, uid, type AssetMeta, type ImageItem, type Item, type Page, type PlaceholderItem, type Project } from './model';
 import { autosave } from './project';
+import { makeThumbnail } from './thumbs';
 
 const MAX_HISTORY = 200;
 
@@ -80,8 +81,8 @@ class Editor {
     this.scheduleSave();
   }
 
-  /** Replace the whole project (open / new / restore). */
-  load(p: Project) {
+  /** Replace the whole project (open / new / restore). `save: false` for an untouched blank figure. */
+  load(p: Project, save = true) {
     this.project = p;
     this.pageIndex = 0;
     this.selection = [];
@@ -89,8 +90,14 @@ class Editor {
     this.#future = [];
     this.#last = JSON.stringify(p);
     this.assetVersion++;
-    this.scheduleSave();
+    this.#thumbAt = 0;
+    this.#thumb = undefined;
+    if (save) this.scheduleSave();
+    else this.saveState = 'saved';
   }
+
+  #thumbAt = 0;
+  #thumb: string | undefined;
 
   scheduleSave() {
     this.saveState = 'dirty';
@@ -98,7 +105,13 @@ class Editor {
     this.#saveTimer = setTimeout(async () => {
       this.saveState = 'saving';
       try {
-        await autosave($state.snapshot(this.project) as Project);
+        const snap = $state.snapshot(this.project) as Project;
+        // Refresh the recent-figures thumbnail at most every 10 s.
+        if (Date.now() - this.#thumbAt > 10_000) {
+          this.#thumbAt = Date.now();
+          this.#thumb = await makeThumbnail(snap).catch(() => this.#thumb);
+        }
+        await autosave(snap, this.#thumb);
         this.saveState = 'saved';
       } catch (e) {
         console.error(e);

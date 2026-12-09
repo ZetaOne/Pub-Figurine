@@ -162,6 +162,8 @@ export interface AssetMeta {
 
 export interface Project {
   format: typeof FORMAT;
+  /** Stable id (for the recent-figures list). */
+  id?: string;
   version: number;
   name: string;
   created: string;
@@ -216,6 +218,7 @@ export function newProject(name = 'Untitled figure'): Project {
   const now = new Date().toISOString();
   return {
     format: FORMAT,
+    id: uid(),
     version: FORMAT_VERSION,
     name,
     created: now,
@@ -237,6 +240,7 @@ export function validateProject(p: unknown): Project {
   if (typeof o.version !== 'number' || o.version > FORMAT_VERSION)
     throw new Error(`Project version ${o.version} is newer than this app supports (${FORMAT_VERSION}).`);
   o.style = { ...defaultStyle(), ...o.style };
+  o.id ??= uid();
   for (const pg of o.pages) {
     for (const it of pg.items) {
       if (it.type === 'image') {

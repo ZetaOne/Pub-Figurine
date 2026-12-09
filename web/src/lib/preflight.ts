@@ -41,7 +41,11 @@ export function preflight(project: Project): Issue[] {
           out.push({ level: 'error', pageIndex: pi, itemId: it.id, message: 'Image file is missing from the project.' });
           continue;
         }
-        if (meta.kind !== 'svg') {
+        const example = meta.name.startsWith('example-');
+        if (example) {
+          if (!out.some((o) => o.message.startsWith('Example images')))
+            out.push({ level: 'info', pageIndex: pi, itemId: it.id, message: 'Example images are synthetic placeholders — drop your own images onto those panels before publishing.' });
+        } else if (meta.kind !== 'svg') {
           const dpi = Math.min(effectiveDpi(it.crop.w, it.w), effectiveDpi(it.crop.h, it.h));
           if (dpi < st.minDpi)
             out.push({ level: dpi < st.minDpi / 2 ? 'error' : 'warn', pageIndex: pi, itemId: it.id, message: `${meta.name}: effective resolution ${Math.round(dpi)} dpi (needs ≥ ${st.minDpi}). Make the panel smaller or use a larger image.` });

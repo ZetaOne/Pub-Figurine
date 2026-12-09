@@ -1,0 +1,64 @@
+<script lang="ts" module>
+  // Simple line icons (24×24, stroke = currentColor), drawn for Pub-Figurine.
+  export const ICONS: Record<string, string> = {
+    cursor: '<path d="M5 3l14 7-6 2-2 6z"/>',
+    image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>',
+    text: '<path d="M5 6V4h14v2M12 4v16M9 20h6"/>',
+    rect: '<rect x="4" y="5" width="16" height="14" rx="1.5"/>',
+    ellipse: '<ellipse cx="12" cy="12" rx="8" ry="6.5"/>',
+    arrow: '<path d="M4 20L20 4M11 4h9v9"/>',
+    line: '<path d="M4 20L20 4"/>',
+    grid: '<rect x="3" y="3" width="7.5" height="7.5" rx="1"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1"/>',
+    crop: '<path d="M6 2v16h16M2 6h16v16"/>',
+    undo: '<path d="M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-3"/>',
+    redo: '<path d="M15 14l5-5-5-5M20 9H9a5 5 0 000 10h3"/>',
+    python: '<path d="M8 4h6a3 3 0 013 3v4H9a3 3 0 00-3 3v2H5a2 2 0 01-2-2V9a5 5 0 015-5z"/><path d="M16 20h-6a3 3 0 01-3-3v-4h8a3 3 0 003-3V8h1a2 2 0 012 2v5a5 5 0 01-5 5z"/>',
+    export: '<path d="M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 002 2h12a2 2 0 002-2v-4"/>',
+    check: '<path d="M5 12l4 4 10-10"/>',
+    alert: '<path d="M12 3l10 18H2zM12 10v5M12 18v.5"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
+    error: '<circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6M9 9l6 6"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    minus: '<path d="M5 12h14"/>',
+    sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
+    pages: '<rect x="6" y="3" width="13" height="16" rx="1.5"/><path d="M4 7v12a2 2 0 002 2h10"/>',
+    zoom: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',
+    help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 114 2c-1 .6-1.5 1.2-1.5 2.5M12 17v.5"/>',
+    file: '<path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5"/>',
+    open: '<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>',
+    save: '<path d="M5 3h11l3 3v13a2 2 0 01-2 2H7a2 2 0 01-2-2z"/><path d="M8 3v5h7M8 21v-6h8v6"/>',
+    front: '<rect x="8" y="8" width="12" height="12" rx="1.5"/><path d="M16 4H5a1 1 0 00-1 1v11"/>',
+    back: '<rect x="4" y="4" width="12" height="12" rx="1.5"/><path d="M20 8v11a1 1 0 01-1 1H8"/>',
+    copy: '<rect x="8" y="8" width="12" height="12" rx="1.5"/><path d="M16 8V5a1 1 0 00-1-1H5a1 1 0 00-1 1v10a1 1 0 001 1h3"/>',
+    trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+    shapes: '<circle cx="8" cy="8" r="4.5"/><rect x="11" y="11" width="10" height="10" rx="1.5"/>',
+    placeholder: '<rect x="3.5" y="4.5" width="17" height="15" rx="2" stroke-dasharray="3 2.5"/>',
+    lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>',
+    fit: '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
+  };
+</script>
+
+<script lang="ts">
+  let { name, size = 18, stroke = 1.8 }: { name: string; size?: number; stroke?: number } = $props();
+</script>
+
+<svg
+  class="ic"
+  width={size}
+  height={size}
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width={stroke}
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  aria-hidden="true">{@html ICONS[name] ?? ''}</svg
+>
+
+<style>
+  .ic {
+    display: inline-block;
+    vertical-align: middle;
+    flex: none;
+  }
+</style>

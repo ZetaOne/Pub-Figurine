@@ -3,13 +3,14 @@
   import Canvas from './components/Canvas.svelte';
   import ExportDialog from './components/ExportDialog.svelte';
   import ScriptPanel from './components/ScriptPanel.svelte';
+  import StartPage from './components/StartPage.svelte';
   import Inspector from './components/Inspector.svelte';
+  import Icon from './components/Icon.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import { addShape, newText } from './lib/actions';
-  import { clearAssets } from './lib/assets';
   import { loadEngine, loadWebFonts, version, warmUpExporter } from './lib/engine';
-  import { newProject } from './lib/model';
-  import { clearAutosave, download, loadProjectZip, restoreAutosave, safeName, saveProjectZip } from './lib/project';
+  import { presetById } from './lib/presets';
+  import { download, loadProjectZip, safeName, saveProjectZip } from './lib/project';
   import { editor } from './lib/store.svelte';
 
   let ready = $state(false);
@@ -17,6 +18,13 @@
   let showExport = $state(false);
   let showPython = $state(false);
   let showAbout = $state(false);
+  let showShapes = $state(false);
+  let showStart = $state(true);
+  let started = $state(false);
+  const presetLabel = $derived.by(() => {
+    const p = presetById(editor.page.presetId);
+    return p ? (p.group === 'Custom' ? 'Custom size' : `${p.group} · ${p.name}`) : 'Custom size';
+  });
   let engineVersion = $state('');
   let canvas = $state<Canvas>();
   let fileInput: HTMLInputElement;
@@ -27,14 +35,6 @@
       await Promise.all([loadEngine(), loadWebFonts()]);
       engineVersion = version();
       warmUpExporter();
-      const restored = await restoreAutosave().catch((e) => {
-        console.error(e);
-        return null;
-      });
-      if (restored) {
-        editor.load(restored);
-        editor.flash('Restored your last session');
-      }
       ready = true;
     } catch (e) {
       console.error(e);
@@ -42,11 +42,14 @@
     }
   });
 
-  async function newFile() {
-    if (!confirm('Start a new figure? Unsaved changes in this browser will be replaced (save a .pubfig first if you need them).')) return;
-    clearAssets();
-    await clearAutosave();
-    editor.load(newProject());
+  /** Back to the start page (the current figure stays in Recent figures). */
+  function home() {
+    showStart = true;
+  }
+  function enterEditor() {
+    showStart = false;
+    started = true;
+    setTimeout(() => canvas?.zoomToFit(), 0);
   }
 
   async function openProject(f: File) {
@@ -55,6 +58,7 @@
       const p = await loadProjectZip(new Uint8Array(await f.arrayBuffer()));
       editor.load(p);
       editor.flash(`Opened ${p.name}`);
+      enterEditor();
     } catch (e) {
       alert((e as Error).message);
     } finally {
@@ -76,6 +80,10 @@
 
   function onKey(e: KeyboardEvent) {
     const mod = e.ctrlKey || e.metaKey;
+    if (showStart) {
+      if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); projectInput.click(); }
+      return;
+    }
     if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveProject(); return; }
     if (mod && e.key.toLowerCase() === 'e') { e.preventDefault(); showExport = true; return; }
     if (mod && e.key.toLowerCase() === 'o') { e.preventDefault(); projectInput.click(); return; }
@@ -97,6 +105,7 @@
   }
 
   async function onPaste(e: ClipboardEvent) {
+    if (showStart) return;
     if (isTyping(e as unknown as KeyboardEvent)) return;
     const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
     if (files.length) {
@@ -121,43 +130,67 @@
 {:else}
   <div class="app">
     <header>
-      <div class="brand">
-        <img src={`${import.meta.env.BASE_URL}logo.svg`} width="26" height="26" alt="" />
+      <img class="logo" src={`${import.meta.env.BASE_URL}logo.svg`} width="34" height="34" alt="" />
+      <div class="titles">
         <input class="title" bind:value={editor.project.name} onchange={() => editor.commit()} aria-label="Figure name" />
+        <span class="sub">{presetLabel} · {+editor.page.widthMm.toFixed(1)} × {+editor.page.heightMm.toFixed(1)} mm</span>
       </div>
-      <div class="group">
-        <button onclick={newFile} title="New figure">New</button>
-        <button onclick={() => projectInput.click()} title="Open a .pubfig project (Ctrl+O)">Open</button>
-        <button onclick={saveProject} title="Download the project as a .pubfig file (Ctrl+S)">Save</button>
-      </div>
-      <div class="group">
-        <button class="primary" onclick={() => fileInput.click()} title="PNG, JPEG, TIFF (incl. 16-bit / multichannel / ImageJ / OME), SVG">+ Images</button>
-        <button onclick={addText} title="Add text">T Text</button>
-        <button onclick={() => addShape('arrow')} title="Add arrow">→</button>
-        <button onclick={() => addShape('line')} title="Add line">／</button>
-        <button onclick={() => addShape('rect')} title="Add rectangle">▭</button>
-        <button onclick={() => addShape('ellipse')} title="Add ellipse">◯</button>
-      </div>
-      <div class="group">
-        <button onclick={() => editor.undo()} disabled={!editor.canUndo} title="Undo (Ctrl+Z)">↶</button>
-        <button onclick={() => editor.redo()} disabled={!editor.canRedo} title="Redo (Ctrl+Shift+Z)">↷</button>
-        <button onclick={() => editor.reorder('front')} disabled={!editor.selection.length} title="Bring to front">⬆</button>
-        <button onclick={() => editor.reorder('back')} disabled={!editor.selection.length} title="Send to back">⬇</button>
-      </div>
-      <div class="group">
-        <button onclick={() => (editor.zoom = Math.max(0.1, editor.zoom / 1.25))} title="Zoom out">−</button>
-        <button class="zoom" onclick={() => canvas?.zoomToFit()} title="Fit (Ctrl+0)">{Math.round(editor.zoom * 100)}%</button>
-        <button onclick={() => (editor.zoom = Math.min(8, editor.zoom * 1.25))} title="Zoom in">+</button>
+      <div class="hgroup">
+        <button class="hbtn" onclick={home} title="Start page: new figure, templates, recent figures"><Icon name="file" size={16} /> New</button>
+        <button class="hbtn" onclick={() => projectInput.click()} title="Open a .pubfig project (Ctrl+O)"><Icon name="open" size={16} /> Open</button>
+        <button class="hbtn" onclick={saveProject} title="Download the project as a .pubfig file (Ctrl+S)"><Icon name="save" size={16} /> Save</button>
       </div>
       <div class="spacer"></div>
-      <span class="save {editor.saveState}" title="Your work is autosaved in this browser">{editor.saveState === 'saved' ? '✓ Saved locally' : editor.saveState === 'saving' ? 'Saving…' : '•'}</span>
-      <button onclick={() => (showPython = !showPython)} class:active={showPython} title="Python scripting (numpy, scikit-image, matplotlib…)">Python</button>
-      <button class="primary" onclick={() => (showExport = true)} title="Export (Ctrl+E)">Export</button>
-      <button class="icon" onclick={() => (showAbout = true)} title="About">?</button>
+      <span class="save {editor.saveState}" title="Your work is autosaved in this browser">
+        {#if editor.saveState === 'saved'}<Icon name="check" size={14} /> Saved{:else if editor.saveState === 'saving'}Saving…{:else}•{/if}
+      </span>
+      <button class="hbtn icon" onclick={() => editor.undo()} disabled={!editor.canUndo} title="Undo (Ctrl+Z)" aria-label="Undo"><Icon name="undo" size={17} /></button>
+      <button class="hbtn icon" onclick={() => editor.redo()} disabled={!editor.canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo"><Icon name="redo" size={17} /></button>
+      <button class="hbtn" class:on={showPython} onclick={() => (showPython = !showPython)} title="Python scripting (numpy, scikit-image, matplotlib…)"><Icon name="python" size={17} /> Python</button>
+      <button class="export" onclick={() => (showExport = true)} title="Export (Ctrl+E)"><Icon name="export" size={17} /> Export</button>
     </header>
 
+    <nav class="rail" aria-label="Tools">
+      <button class="tile" onclick={home} title="Start page: templates and recent figures"><Icon name="pages" size={22} />Home</button>
+      <button class="tile" class:on={!editor.selection.length} onclick={() => editor.select([])} title="Page size, panel grid and figure style"><Icon name="grid" size={22} />Layout</button>
+      <button class="tile" onclick={() => fileInput.click()} title="PNG, JPEG, TIFF (incl. 16-bit / multichannel / ImageJ / OME), SVG"><Icon name="image" size={22} />Images</button>
+      <button class="tile" onclick={addText} title="Add text (supports x^2, H_&#123;2&#125;O)"><Icon name="text" size={22} />Text</button>
+      <div class="flywrap">
+        <button class="tile" class:on={showShapes} onclick={() => (showShapes = !showShapes)} title="Arrows, lines and shapes"><Icon name="shapes" size={22} />Shapes</button>
+        {#if showShapes}
+          <div class="fly" role="menu">
+            {#each [['arrow', 'Arrow'], ['line', 'Line'], ['rect', 'Box'], ['ellipse', 'Ellipse']] as [k, l] (k)}
+              <button onclick={() => { addShape(k as 'arrow'); showShapes = false; }}><Icon name={k} size={18} /> {l}</button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+      <button class="tile" class:on={showPython} onclick={() => (showPython = !showPython)} title="Python scripting"><Icon name="python" size={22} />Python</button>
+      <div class="grow"></div>
+      <button class="tile" onclick={() => (showAbout = true)} title="About & help"><Icon name="help" size={22} />Help</button>
+    </nav>
+
     <aside class="left"><Sidebar /></aside>
-    <main><Canvas bind:this={canvas} /></main>
+    <main>
+      <Canvas bind:this={canvas} />
+      <div class="toolbar" role="toolbar" aria-label="Insert and arrange">
+        <button class="tb on" title="Select / move" aria-label="Select"><Icon name="cursor" size={17} /></button>
+        <span class="sep"></span>
+        <button class="tb" onclick={() => fileInput.click()} title="Add images" aria-label="Add images"><Icon name="image" size={17} /></button>
+        <button class="tb" onclick={addText} title="Add text" aria-label="Add text"><Icon name="text" size={17} /></button>
+        <button class="tb" onclick={() => addShape('rect')} title="Box" aria-label="Box"><Icon name="rect" size={17} /></button>
+        <button class="tb" onclick={() => addShape('ellipse')} title="Ellipse" aria-label="Ellipse"><Icon name="ellipse" size={17} /></button>
+        <button class="tb" onclick={() => addShape('line')} title="Line" aria-label="Line"><Icon name="line" size={17} /></button>
+        <button class="tb" onclick={() => addShape('arrow')} title="Arrow" aria-label="Arrow"><Icon name="arrow" size={17} /></button>
+        <span class="sep"></span>
+        <button class="tb" onclick={() => editor.reorder('front')} disabled={!editor.selection.length} title="Bring to front" aria-label="Bring to front"><Icon name="front" size={17} /></button>
+        <button class="tb" onclick={() => editor.reorder('back')} disabled={!editor.selection.length} title="Send to back" aria-label="Send to back"><Icon name="back" size={17} /></button>
+        <span class="sep"></span>
+        <button class="tb" onclick={() => (editor.zoom = Math.max(0.1, editor.zoom / 1.25))} title="Zoom out" aria-label="Zoom out"><Icon name="minus" size={16} /></button>
+        <button class="tb zoom" onclick={() => canvas?.zoomToFit()} title="Fit to window (Ctrl+0)">{Math.round(editor.zoom * 100)}%</button>
+        <button class="tb" onclick={() => (editor.zoom = Math.min(8, editor.zoom * 1.25))} title="Zoom in" aria-label="Zoom in"><Icon name="plus" size={16} /></button>
+      </div>
+    </main>
     <aside class="right"><Inspector /></aside>
 
     <footer>
@@ -191,6 +224,7 @@
   }}
 />
 
+{#if ready && showStart}<StartPage onopen={enterEditor} onopenfile={() => projectInput.click()} hasCurrent={started} />{/if}
 {#if showExport}<ExportDialog onclose={() => (showExport = false)} />{/if}
 {#if showPython}<ScriptPanel onclose={() => (showPython = false)} />{/if}
 
@@ -213,55 +247,175 @@
 <style>
   .app {
     display: grid;
-    grid-template-columns: 210px 1fr 320px;
-    grid-template-rows: auto 1fr auto;
-    grid-template-areas: 'head head head' 'left main right' 'foot foot foot';
+    grid-template-columns: 76px 244px 1fr 312px;
+    grid-template-rows: 58px 1fr 28px;
+    grid-template-areas: 'head head head head' 'rail left main right' 'foot foot foot foot';
     height: 100vh;
   }
   header {
     grid-area: head;
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 6px 10px;
-    border-bottom: 1px solid var(--line);
-    background: var(--panel);
-    flex-wrap: wrap;
-    row-gap: 4px;
+    gap: 8px;
+    padding: 0 14px 0 20px;
+    background: var(--header);
+    color: #fff;
+    min-width: 0;
   }
-  .brand {
+  .logo {
+    filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.3));
+    margin-right: 6px;
+  }
+  .titles {
     display: flex;
-    align-items: center;
-    gap: 6px;
+    flex-direction: column;
+    min-width: 0;
+    margin-right: 10px;
   }
   .title {
-    font-weight: 600;
+    font-weight: 700;
+    font-size: 15px;
     border: 1px solid transparent;
     background: transparent;
-    width: 150px;
+    color: #fff;
+    width: 220px;
+    padding: 1px 6px;
+    margin-left: -6px;
   }
-  .title:hover,
+  .title:hover {
+    border-color: rgba(255, 255, 255, 0.35);
+  }
   .title:focus {
-    border-color: var(--line);
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(255, 255, 255, 0.6);
+    box-shadow: none;
   }
-  .group {
+  .sub {
+    font-size: 11.5px;
+    opacity: 0.8;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .hgroup {
     display: flex;
-    gap: 2px;
-    padding-left: 6px;
-    border-left: 1px solid var(--line);
+    gap: 4px;
   }
-  .zoom {
-    min-width: 56px;
+  .hbtn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 10px;
+    border: none;
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+  }
+  .hbtn:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.24);
+    border: none;
+  }
+  .hbtn.icon {
+    width: 38px;
+    padding: 0;
+    justify-content: center;
+  }
+  .hbtn.on {
+    background: rgba(255, 255, 255, 0.3);
+  }
+  .export {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 16px;
+    border-radius: 10px;
+    border: none;
+    background: #fff;
+    color: var(--accent);
+    font-weight: 700;
+    box-shadow: 0 2px 8px rgba(20, 10, 60, 0.25);
+  }
+  .export:hover:not(:disabled) {
+    background: #fff5f9;
+    border: none;
   }
   .spacer {
     flex: 1;
   }
   .save {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
     font-size: 12px;
-    color: var(--muted);
+    opacity: 0.85;
+    margin-right: 6px;
   }
-  .save.saved {
-    color: #16a34a;
+  .rail {
+    grid-area: rail;
+    background: #fbf8fb;
+    border-right: 1px solid var(--line);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 12px 0;
+  }
+  .grow {
+    flex: 1;
+  }
+  .tile {
+    width: 62px;
+    padding: 8px 0 7px;
+    border-radius: 12px;
+    border: none;
+    background: transparent;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    font-size: 10.5px;
+    color: #4f5368;
+  }
+  .tile:hover:not(:disabled) {
+    background: #f3edf4;
+    border: none;
+  }
+  .tile.on {
+    background: var(--accent-soft);
+    color: var(--accent-hover);
+    font-weight: 700;
+  }
+  .flywrap {
+    position: relative;
+  }
+  .fly {
+    position: absolute;
+    left: 70px;
+    top: 0;
+    z-index: 30;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    box-shadow: var(--shadow);
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 130px;
+  }
+  .fly button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: none;
+    text-align: left;
+    background: transparent;
+  }
+  .fly button:hover {
+    background: var(--accent-soft);
+    border: none;
   }
   aside {
     overflow: auto;
@@ -279,13 +433,60 @@
     grid-area: main;
     min-width: 0;
     min-height: 0;
+    position: relative;
+  }
+  .toolbar {
+    position: absolute;
+    top: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 5px;
+    background: #fff;
+    border-radius: 24px;
+    box-shadow: 0 4px 18px rgba(22, 26, 43, 0.1), 0 0 0 1px rgba(22, 26, 43, 0.04);
+    z-index: 10;
+  }
+  .tb {
+    width: 36px;
+    height: 34px;
+    padding: 0;
+    border: none;
+    border-radius: 17px;
+    background: transparent;
+    display: grid;
+    place-items: center;
+    color: #3e4256;
+  }
+  .tb:hover:not(:disabled) {
+    background: #f3f2f8;
+    border: none;
+  }
+  .tb.on {
+    background: #1d2133;
+    color: #fff;
+  }
+  .tb.zoom {
+    width: auto;
+    padding: 0 8px;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .sep {
+    width: 1px;
+    height: 20px;
+    background: var(--line);
+    margin: 0 4px;
   }
   footer {
     grid-area: foot;
     display: flex;
     justify-content: space-between;
-    padding: 4px 10px;
-    font-size: 12px;
+    align-items: center;
+    padding: 0 12px;
+    font-size: 11.5px;
     border-top: 1px solid var(--line);
     background: var(--panel);
   }
@@ -312,7 +513,8 @@
   }
   .about {
     background: var(--panel);
-    border-radius: 10px;
+    border-radius: 16px;
+    box-shadow: 0 24px 60px rgba(22, 26, 43, 0.3);
     padding: 20px 24px;
     width: min(520px, 92vw);
     font-size: 14px;

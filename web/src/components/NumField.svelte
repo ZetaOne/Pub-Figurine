@@ -43,21 +43,41 @@
 
 <style>
   .num {
-    display: inline-flex;
+    display: flex;
     align-items: center;
-    gap: 4px;
+    gap: 6px;
     min-width: 0;
+    background: #f8f8fb;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    height: 32px;
+    padding: 0 7px;
+    overflow: hidden;
+    transition: border-color 0.12s, box-shadow 0.12s;
+  }
+  .num:hover {
+    border-color: #dcdae6;
+  }
+  .num:focus-within {
+    border-color: var(--accent);
+    background: #fff;
+    box-shadow: 0 0 0 3px var(--accent-soft);
   }
   .lbl {
     flex: none;
     white-space: nowrap;
-    color: var(--muted);
+    color: var(--accent-hover);
+    font-weight: 700;
     font-size: 11px;
   }
   input {
     flex: 1;
     width: 100%;
-    min-width: 40px;
+    min-width: 14px;
+    border: none;
+    background: transparent;
+    padding: 0;
+    box-shadow: none !important;
   }
   .unit {
     flex: none;

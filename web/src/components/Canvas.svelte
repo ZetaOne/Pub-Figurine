@@ -31,7 +31,7 @@
   export function zoomToFit() {
     if (!viewport) return;
     const r = viewport.getBoundingClientRect();
-    const z = Math.min((r.width - 64) / (page.widthMm * PX_PER_MM), (r.height - 64) / (page.heightMm * PX_PER_MM));
+    const z = Math.min((r.width - 80) / (page.widthMm * PX_PER_MM), (r.height - 120) / (page.heightMm * PX_PER_MM));
     editor.zoom = Math.max(0.1, Math.min(8, z));
   }
   let lastPageId = '';
@@ -489,7 +489,9 @@
   .viewport {
     position: relative;
     overflow: auto;
-    background: var(--canvas-bg);
+    background-color: var(--canvas-bg);
+    background-image: radial-gradient(#d9dae5 1px, transparent 1px);
+    background-size: 20px 20px;
     height: 100%;
   }
   .stage {
@@ -497,14 +499,15 @@
     min-height: 100%;
     display: grid;
     place-items: center;
-    padding: 32px;
+    padding: 74px 36px 36px;
     box-sizing: border-box;
     width: max-content;
     height: max-content;
   }
   .paper {
     position: relative;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25), 0 8px 24px rgba(0, 0, 0, 0.08);
+    box-shadow: 0 1px 3px rgba(22, 26, 43, 0.12), 0 18px 48px rgba(52, 40, 120, 0.14);
+    border-radius: 3px;
     background: white;
   }
   .render,

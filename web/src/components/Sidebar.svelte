@@ -1,33 +1,84 @@
 <script lang="ts">
+  import { getAsset, previewSource } from '../lib/assets';
+  import { computeLabels } from '../lib/layout';
+  import type { Item } from '../lib/model';
   import { preflight } from '../lib/preflight';
+  import { plainText, renderPage } from '../lib/render';
   import { editor } from '../lib/store.svelte';
+  import Icon from './Icon.svelte';
 
   const issues = $derived(preflight(editor.project));
   const counts = $derived({
     error: issues.filter((i) => i.level === 'error').length,
     warn: issues.filter((i) => i.level === 'warn').length,
   });
+  const sel = $derived(new Set(editor.selection));
+  const labels = $derived(computeLabels(editor.page, editor.project.style.labelFormat));
+
+  function thumb(i: number): string {
+    editor.assetVersion;
+    return renderPage(editor.project.pages[i], editor.project, { mode: 'preview', source: previewSource });
+  }
 
   function goto(i: (typeof issues)[number]) {
     editor.pageIndex = i.pageIndex;
     editor.selection = i.itemId ? [i.itemId] : [];
   }
+
+  const ICON: Record<Item['type'], string> = {
+    image: 'image',
+    placeholder: 'placeholder',
+    text: 'text',
+    rect: 'rect',
+    ellipse: 'ellipse',
+    line: 'line',
+    arrow: 'arrow',
+  };
+
+  function layerName(it: Item): string {
+    const l = labels.get(it.id);
+    const pre = l ? `${l} · ` : '';
+    if (it.type === 'image') return pre + (getAsset(it.assetId)?.meta.name ?? editor.project.assets[it.assetId]?.name ?? 'Image');
+    if (it.type === 'placeholder') return pre + 'Empty panel';
+    if (it.type === 'text') return plainText(it.text).split('\n')[0].slice(0, 40) || 'Text';
+    return { rect: 'Box', ellipse: 'Ellipse', line: 'Line', arrow: 'Arrow' }[it.type];
+  }
+
+  function pick(e: MouseEvent, id: string) {
+    if (e.shiftKey) editor.select(sel.has(id) ? editor.selection.filter((x) => x !== id) : [...editor.selection, id]);
+    else editor.select([id]);
+  }
 </script>
 
 <div class="side">
   <section>
-    <h3>Pages</h3>
+    <h3>Pages <button class="hplus" title="New page" aria-label="New page" onclick={() => editor.addPage()}><Icon name="plus" size={15} /></button></h3>
     {#each editor.project.pages as p, i (p.id)}
       <div class="page" class:current={i === editor.pageIndex}>
         <button class="name" onclick={() => { editor.pageIndex = i; editor.selection = []; }}>
-          {p.name}
-          <small>{+p.widthMm.toFixed(1)} × {+p.heightMm.toFixed(1)} mm</small>
+          <span class="thumb" style:aspect-ratio="{p.widthMm} / {p.heightMm}">{@html thumb(i)}</span>
+          <span class="txt"><b>{p.name}</b><small>{+p.widthMm.toFixed(1)} × {+p.heightMm.toFixed(1)} mm</small></span>
         </button>
-        <button class="icon" title="Duplicate page" onclick={() => editor.addPage(p)}>⧉</button>
-        <button class="icon" title="Delete page" disabled={editor.project.pages.length < 2} onclick={() => confirm(`Delete ${p.name}?`) && editor.deletePage(i)}>✕</button>
+        <div class="acts">
+          <button class="icon" title="Duplicate page" aria-label="Duplicate page" onclick={() => editor.addPage(p)}><Icon name="copy" size={14} /></button>
+          <button class="icon" title="Delete page" aria-label="Delete page" disabled={editor.project.pages.length < 2} onclick={() => confirm(`Delete ${p.name}?`) && editor.deletePage(i)}><Icon name="trash" size={14} /></button>
+        </div>
       </div>
     {/each}
-    <button class="add" onclick={() => editor.addPage()}>+ New page</button>
+  </section>
+
+  <section>
+    <h3>Layers <span class="count">{editor.page.items.length}</span></h3>
+    {#if !editor.page.items.length}<p class="empty">Nothing here yet — add images or create a panel grid.</p>{/if}
+    <div class="layers">
+      {#each [...editor.page.items].reverse() as it (it.id)}
+        <button class="layer" class:on={sel.has(it.id)} onclick={(e) => pick(e, it.id)} title={layerName(it)}>
+          <Icon name={ICON[it.type]} size={15} />
+          <span>{layerName(it)}</span>
+          {#if it.locked}<Icon name="lock" size={13} />{/if}
+        </button>
+      {/each}
+    </div>
   </section>
 
   <section>
@@ -37,11 +88,12 @@
       {#if counts.warn}<span class="badge warn">{counts.warn}</span>{/if}
     </h3>
     {#if !issues.length}
-      <p class="ok">✓ No problems found.</p>
+      <p class="ok"><Icon name="check" size={15} /> No problems found.</p>
     {/if}
     {#each issues as is, k (k)}
       <button class="issue {is.level}" onclick={() => goto(is)}>
-        <span class="dot"></span>{is.message}
+        <Icon name={is.level === 'error' ? 'error' : is.level === 'warn' ? 'alert' : 'info'} size={15} />
+        <span>{is.message}</span>
       </button>
     {/each}
   </section>
@@ -49,95 +101,192 @@
 
 <style>
   .side {
-    padding: 8px 10px;
+    padding: 6px 0;
   }
   section {
-    margin-bottom: 14px;
+    padding: 12px 14px;
+    border-bottom: 1px solid #f2f1f6;
   }
   h3 {
-    font-size: 12px;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--muted);
-    margin: 4px 0 8px;
+    font-size: 13px;
+    font-weight: 700;
+    margin: 0 0 8px;
     display: flex;
     gap: 6px;
     align-items: center;
   }
+  .hplus {
+    margin-left: auto;
+    border: none;
+    background: transparent;
+    color: var(--accent);
+    padding: 2px 4px;
+  }
+  .count {
+    margin-left: auto;
+    font-weight: 400;
+    font-size: 11px;
+    color: var(--muted);
+  }
   .page {
-    display: flex;
-    gap: 2px;
-    margin-bottom: 2px;
+    position: relative;
+    margin-bottom: 6px;
   }
   .page .name {
-    flex: 1;
-    text-align: left;
+    width: 100%;
     display: flex;
-    flex-direction: column;
+    gap: 10px;
+    align-items: center;
+    text-align: left;
     border: 1px solid transparent;
     background: transparent;
+    padding: 6px;
+    border-radius: 12px;
   }
   .page.current .name {
     background: var(--accent-soft);
-    border-color: var(--accent);
+    border-color: var(--accent-ring);
+  }
+  .thumb {
+    width: 72px;
+    max-height: 54px;
+    flex: none;
+    background: #fff;
+    border-radius: 5px;
+    overflow: hidden;
+    box-shadow: 0 0 0 1px #ebeaf1;
+    display: block;
+  }
+  .thumb :global(svg) {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .txt {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    font-size: 12.5px;
+  }
+  .txt b {
+    font-weight: 700;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   small {
     color: var(--muted);
-    font-size: 10px;
+    font-size: 11px;
+  }
+  .acts {
+    position: absolute;
+    right: 6px;
+    top: 6px;
+    display: none;
+    gap: 2px;
+  }
+  .page:hover .acts {
+    display: flex;
   }
   .icon {
-    background: transparent;
-    border: none;
-    padding: 2px 6px;
+    background: #fff;
+    border: 1px solid var(--line);
+    padding: 3px 5px;
+    border-radius: 7px;
+    color: var(--muted);
   }
-  .add {
-    width: 100%;
-    margin-top: 4px;
+  .layers {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    max-height: 260px;
+    overflow: auto;
+  }
+  .layer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border: none;
+    background: transparent;
+    padding: 6px 8px;
+    border-radius: 9px;
+    font-size: 12.5px;
+    color: #3e4256;
+    text-align: left;
+  }
+  .layer span {
+    flex: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .layer:hover {
+    background: #f6f5fa;
+    border: none;
+  }
+  .layer.on {
+    background: var(--accent-soft);
+    color: var(--accent-hover);
+  }
+  .empty {
+    font-size: 12px;
+    color: var(--muted);
+    margin: 0;
   }
   .issue {
     display: flex;
-    gap: 6px;
+    gap: 8px;
     text-align: left;
     width: 100%;
-    font-size: 11.5px;
+    font-size: 12px;
     background: transparent;
     border: none;
-    padding: 4px 2px;
+    padding: 5px 6px;
     line-height: 1.35;
+    border-radius: 8px;
   }
   .issue:hover {
-    background: #f3f4f6;
+    background: #f6f5fa;
+    border: none;
   }
-  .dot {
-    flex: none;
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    margin-top: 4px;
+  .issue.error {
+    color: #c81e3a;
   }
-  .error .dot {
-    background: #dc2626;
+  .issue.warn {
+    color: #b45309;
   }
-  .warn .dot {
-    background: #f59e0b;
+  .issue.info {
+    color: var(--blue);
   }
-  .info .dot {
-    background: #3b82f6;
+  .issue :global(.ic) {
+    margin-top: 1px;
   }
   .badge {
     color: white;
-    border-radius: 8px;
-    padding: 0 6px;
-    font-size: 10px;
+    border-radius: 9px;
+    padding: 0 7px;
+    font-size: 11px;
+    font-weight: 700;
   }
   .badge.err {
-    background: #dc2626;
+    background: #dc2650;
+    margin-left: auto;
   }
   .badge.warn {
-    background: #f59e0b;
+    background: linear-gradient(90deg, #f59e0b, #f97316);
+  }
+  .badge.err + .badge.warn {
+    margin-left: 0;
+  }
+  h3 > .badge.warn:first-of-type {
+    margin-left: auto;
   }
   .ok {
     font-size: 12px;
-    color: #16a34a;
+    color: #15803d;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    margin: 0;
   }
 </style>

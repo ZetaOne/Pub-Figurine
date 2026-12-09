@@ -369,67 +369,77 @@
 
 <style>
   .inspector {
-    padding: 8px 12px 24px;
+    padding: 4px 0 28px;
   }
   section {
-    border-bottom: 1px solid var(--line);
-    padding: 10px 0;
+    border-bottom: 1px solid #f2f1f6;
+    padding: 14px 16px;
   }
   h3 {
-    font-size: 12px;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--muted);
-    margin: 0 0 8px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--fg);
+    margin: 0 0 10px;
   }
   .field {
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 4px;
     font-size: 11px;
-    color: var(--muted);
-    margin-bottom: 6px;
+    font-weight: 700;
+    color: var(--accent-hover);
+    margin-bottom: 8px;
   }
   .field :global(input:not([type='color'])),
   .field select {
     color: var(--fg);
+    font-weight: 400;
   }
   .check {
     display: inline-flex;
     gap: 6px;
     align-items: center;
-    font-size: 12px;
-    margin: 3px 10px 3px 0;
+    font-size: 12.5px;
+    margin: 4px 10px 4px 0;
   }
   .grid2,
   .grid3 {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 6px;
+    gap: 8px;
     align-items: end;
-    margin-bottom: 6px;
+    margin-bottom: 8px;
   }
   .grid3 {
     grid-template-columns: 1fr 1fr 1fr;
+    gap: 6px;
+  }
+  .grid3 :global(.unit) {
+    display: none;
   }
   .btns {
     display: flex;
     flex-wrap: wrap;
-    gap: 4px;
-    margin: 6px 0;
+    gap: 6px;
+    margin: 8px 0;
   }
   .note {
-    font-size: 11px;
+    font-size: 11.5px;
     color: var(--muted);
-    margin: 6px 0 0;
+    margin: 8px 0 0;
+    line-height: 1.4;
   }
   .meta {
     font-size: 12px;
-    margin-bottom: 6px;
+    margin-bottom: 8px;
     word-break: break-all;
+    background: #f8f8fb;
+    border-radius: 10px;
+    padding: 8px 10px;
+    line-height: 1.5;
   }
   .meta .bad {
-    color: #dc2626;
+    color: #c81e3a;
   }
   .inline {
     display: flex;
@@ -442,17 +452,16 @@
     font-family: inherit;
   }
   .splitbox {
-    margin-top: 8px;
+    margin-top: 10px;
     display: flex;
     flex-direction: column;
-    gap: 4px;
-  }
-  button.active {
-    background: var(--accent);
-    color: white;
+    gap: 6px;
+    background: #f8f8fb;
+    border-radius: 12px;
+    padding: 10px;
   }
   section > button {
-    margin-top: 6px;
+    margin-top: 8px;
     width: 100%;
   }
 </style>

@@ -89,7 +89,52 @@ function tx<T>(db: IDBDatabase, store: string, mode: IDBTransactionMode, fn: (s:
   });
 }
 
-export async function autosave(project: Project): Promise<void> {
+export interface RecentEntry {
+  id: string;
+  name: string;
+  modified: string;
+  pages: number;
+  size: string;
+  /** Small JPEG data URL of the first page. */
+  thumb?: string;
+  assets: string[];
+}
+
+const MAX_RECENTS = 12;
+
+async function recentIndex(db: IDBDatabase): Promise<RecentEntry[]> {
+  const idx = (await tx(db, 'kv', 'readonly', (s) => s.get('recents'))) as RecentEntry[] | undefined;
+  if (idx) return idx;
+  // Migrate the single autosave of older versions.
+  const json = (await tx(db, 'kv', 'readonly', (s) => s.get('current'))) as string | undefined;
+  if (!json) return [];
+  try {
+    const p = validateProject(JSON.parse(json));
+    await tx(db, 'kv', 'readwrite', (s) => s.put(JSON.stringify(p), `recent:${p.id}`));
+    const e = entryFor(p);
+    await tx(db, 'kv', 'readwrite', (s) => s.put([e], 'recents'));
+    return [e];
+  } catch {
+    return [];
+  }
+}
+
+function entryFor(p: Project, thumb?: string): RecentEntry {
+  const pg = p.pages[0];
+  return {
+    id: p.id!,
+    name: p.name,
+    modified: new Date().toISOString(),
+    pages: p.pages.length,
+    size: pg ? `${+pg.widthMm.toFixed(1)} × ${+pg.heightMm.toFixed(1)} mm` : '',
+    thumb,
+    assets: Object.keys(p.assets),
+  };
+}
+
+/** Save the project to the browser: current session + recent-figures list. */
+export async function autosave(project: Project, thumb?: string): Promise<void> {
+  project.id ??= crypto.randomUUID();
   const db = await openDb();
   try {
     const have = new Set((await tx(db, 'assets', 'readonly', (s) => s.getAllKeys())) as string[]);
@@ -98,9 +143,62 @@ export async function autosave(project: Project): Promise<void> {
       const bytes = assetBytes(id);
       if (bytes) await tx(db, 'assets', 'readwrite', (s) => s.put(bytes, id));
     }
-    // Drop assets no longer referenced.
-    for (const id of have) if (!project.assets[id]) await tx(db, 'assets', 'readwrite', (s) => s.delete(id));
-    await tx(db, 'kv', 'readwrite', (s) => s.put(JSON.stringify(project), 'current'));
+    const json = JSON.stringify(project);
+    await tx(db, 'kv', 'readwrite', (s) => s.put(json, 'current'));
+    await tx(db, 'kv', 'readwrite', (s) => s.put(json, `recent:${project.id}`));
+    let idx = await recentIndex(db);
+    const prev = idx.find((e) => e.id === project.id);
+    idx = [entryFor(project, thumb ?? prev?.thumb), ...idx.filter((e) => e.id !== project.id)];
+    for (const old of idx.slice(MAX_RECENTS)) await tx(db, 'kv', 'readwrite', (s) => s.delete(`recent:${old.id}`));
+    idx = idx.slice(0, MAX_RECENTS);
+    await tx(db, 'kv', 'readwrite', (s) => s.put(idx, 'recents'));
+    // Drop asset bytes no recent figure uses any more.
+    const used = new Set(idx.flatMap((e) => e.assets));
+    for (const id of have) if (!used.has(id)) await tx(db, 'assets', 'readwrite', (s) => s.delete(id));
+  } finally {
+    db.close();
+  }
+}
+
+export async function listRecents(): Promise<RecentEntry[]> {
+  const db = await openDb();
+  try {
+    return await recentIndex(db);
+  } finally {
+    db.close();
+  }
+}
+
+/** Load a recent figure (and its images) from the browser. */
+export async function openRecent(id: string): Promise<Project> {
+  const db = await openDb();
+  try {
+    const json = (await tx(db, 'kv', 'readonly', (s) => s.get(`recent:${id}`))) as string | undefined;
+    if (!json) throw new Error('That figure is no longer stored in this browser.');
+    const project = validateProject(JSON.parse(json));
+    clearAssets();
+    const missing: string[] = [];
+    for (const meta of Object.values(project.assets)) {
+      const bytes = (await tx(db, 'assets', 'readonly', (s) => s.get(meta.id))) as Uint8Array | undefined;
+      if (bytes) await registerAsset(bytes, meta.name, meta);
+      else missing.push(meta.name);
+    }
+    if (missing.length) console.warn('Missing images:', missing);
+    return project;
+  } finally {
+    db.close();
+  }
+}
+
+export async function deleteRecent(id: string): Promise<void> {
+  const db = await openDb();
+  try {
+    const idx = (await recentIndex(db)).filter((e) => e.id !== id);
+    await tx(db, 'kv', 'readwrite', (s) => s.delete(`recent:${id}`));
+    await tx(db, 'kv', 'readwrite', (s) => s.put(idx, 'recents'));
+    const used = new Set(idx.flatMap((e) => e.assets));
+    const have = (await tx(db, 'assets', 'readonly', (s) => s.getAllKeys())) as string[];
+    for (const a of have) if (!used.has(a)) await tx(db, 'assets', 'readwrite', (s) => s.delete(a));
   } finally {
     db.close();
   }
@@ -122,6 +220,7 @@ export async function restoreAutosave(): Promise<Project | null> {
   }
 }
 
+/** Remove every figure and image stored in this browser. */
 export async function clearAutosave(): Promise<void> {
   const db = await openDb();
   try {
