@@ -59,18 +59,39 @@
     typing,
     poster: editor.page.items.some((i) => i.role),
   });
+  /** Keep the shortcut window above other windows (remembered). */
+  let keysOnTop = $state(localStorage.getItem('pubfig.keysOnTop') !== 'no');
   async function toggleKeys() {
     if (keysWin) {
       keysWin.close();
       return;
     }
+    await openKeys();
+  }
+  /** Switch between the on-top window and a normal one (from the window's 📌 button). */
+  async function setKeysOnTop(on: boolean): Promise<boolean> {
+    keysOnTop = on;
+    localStorage.setItem('pubfig.keysOnTop', on ? 'yes' : 'no');
+    const old = keysWin;
+    if (on) {
+      // The floating window needs a click in this page; from the other window it may be refused.
+      const ok = await openKeys('pip-only', true);
+      if (ok) old?.close();
+      return ok;
+    }
+    old?.close();
+    return openKeys('popup');
+  }
+  async function openKeys(prefer: 'pip' | 'popup' | 'pip-only' = keysOnTop ? 'pip' : 'popup', quiet = false): Promise<boolean> {
     const p = await openPopout(
       'Pub-Figurine · shortcuts',
       { width: 380, height: 660 },
-      (doc) => {
+      (doc, _win, kind) => {
         const c = mount(ShortcutWindow, {
           target: doc.body,
           props: {
+            kind,
+            setOnTop: setKeysOnTop,
             getCommands: () => commands,
             getSituation: situation,
             forward: (e) => onKey(new KeyboardEvent('keydown', { key: e.key, code: e.code, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey, cancelable: true })),
@@ -79,13 +100,20 @@
         return () => unmount(c);
       },
       () => {
-        keysWin = null;
-        keysOpen = false;
+        if (keysWin === p) {
+          keysWin = null;
+          keysOpen = false;
+        }
       },
+      prefer,
     );
-    if (!p) editor.flash('The browser blocked the shortcut window. Allow pop-ups for this site and try again.', 6000);
+    if (!p) {
+      if (!quiet) editor.flash('The browser blocked the shortcut window. Allow pop-ups for this site and try again.', 6000);
+      return false;
+    }
     keysWin = p;
-    keysOpen = !!p;
+    keysOpen = true;
+    return true;
   }
   $effect(() => {
     const open = () => (showLegend = true);

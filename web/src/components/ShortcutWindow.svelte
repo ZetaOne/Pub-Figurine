@@ -3,12 +3,78 @@
   import type { Command } from './CommandPalette.svelte';
   import { COMMAND_TAGS, contextOf, ENTRIES, howFor, keysFor, match, relevance, searchText, type Entry, type Situation, type Tag } from '../lib/shortcuts';
   import { keyStyle, setMacKeys } from '../lib/keyStyle.svelte';
+  import { canPinVideo, canPinWindow } from '../lib/popout';
+  import { drawMiniView } from '../lib/miniview';
 
   let {
     getCommands,
     getSituation,
     forward,
-  }: { getCommands: () => Command[]; getSituation: () => Situation; forward: (e: KeyboardEvent) => void } = $props();
+    kind = 'popup',
+    setOnTop,
+  }: {
+    getCommands: () => Command[];
+    getSituation: () => Situation;
+    forward: (e: KeyboardEvent) => void;
+    /** 'pip': a window that stays above all others; 'popup': a normal window. */
+    kind?: 'pip' | 'popup';
+    setOnTop?: (on: boolean) => Promise<boolean>;
+  } = $props();
+
+  // Safari and others without on-top page windows: float a small picture of "Right now" instead.
+  let mini = $state(false);
+  let miniVideo: HTMLVideoElement | null = null;
+  let miniCanvas: HTMLCanvasElement | null = null;
+  async function toggleMini() {
+    const doc = root!.ownerDocument;
+    if (mini && doc.pictureInPictureElement) {
+      await doc.exitPictureInPicture();
+      return;
+    }
+    miniCanvas ??= doc.createElement('canvas');
+    miniCanvas.width = 720;
+    miniCanvas.height = 440;
+    drawMiniView(miniCanvas, ctx.summary, now, keyStyle.mac);
+    if (!miniVideo) {
+      miniVideo = doc.createElement('video');
+      miniVideo.muted = true;
+      miniVideo.playsInline = true;
+      miniVideo.srcObject = miniCanvas.captureStream();
+      miniVideo.addEventListener('leavepictureinpicture', () => (mini = false));
+      // Some browsers only float a video that is in the page.
+      Object.assign(miniVideo.style, { position: 'fixed', width: '1px', height: '1px', opacity: '0', pointerEvents: 'none', bottom: '0' });
+      doc.body.append(miniVideo);
+    }
+    try {
+      await miniVideo.play();
+      await miniVideo.requestPictureInPicture();
+      mini = true;
+    } catch {
+      mini = false;
+    }
+  }
+  // Keep the mini view current.
+  $effect(() => {
+    const s = ctx.summary, rows = now, mac = keyStyle.mac;
+    if (mini && miniCanvas) drawMiniView(miniCanvas, s, rows, mac);
+  });
+  const pinTitle = $derived(
+    kind === 'pip'
+      ? 'Stays above all other windows. Click for a normal window instead.'
+      : canPinWindow()
+        ? 'Keep this window above all other windows (reopens it as a floating window)'
+        : canPinVideo()
+          ? 'Float a small view of “Right now” above all other windows (this browser cannot keep a full window on top)'
+          : 'This browser cannot keep windows on top. Chrome and Edge can.',
+  );
+  let pinHint = $state('');
+  async function pin() {
+    pinHint = '';
+    if (kind === 'pip') setOnTop?.(false);
+    else if (canPinWindow()) {
+      if (!(await setOnTop?.(true))) pinHint = 'Press Keys once in the figure window: it opens on top from now on.';
+    } else if (canPinVideo()) toggleMini();
+  }
 
   interface Row extends Entry {
     run?: () => void;
@@ -168,11 +234,13 @@
   <header>
     <div class="title">
       <span class="logo">⌨</span> Shortcuts
+      <button class="pin" class:on={kind === 'pip' || mini} onclick={pin} disabled={kind !== 'pip' && !canPinWindow() && !canPinVideo()} title={pinTitle} aria-pressed={kind === 'pip' || mini}>📌 On top</button>
       <span class="os" role="group" aria-label="Key names">
         <button class:on={keyStyle.mac} onclick={() => setMacKeys(true)} title={keyStyle.detected ? 'Mac keys (detected)' : 'Show Mac keys (⌘ ⌥ ⇧)'}>Mac</button>
         <button class:on={!keyStyle.mac} onclick={() => setMacKeys(false)} title={!keyStyle.detected ? 'Windows / Linux keys (detected)' : 'Show Windows / Linux keys (Ctrl, Alt)'}>Win / Linux</button>
       </span>
     </div>
+    {#if pinHint}<div class="hint">📌 {pinHint}</div>{/if}
     <div class="now" aria-live="polite"><span class="dot"></span>{ctx.summary}</div>
     <input bind:this={search} bind:value={q} type="search" placeholder="Search shortcuts and actions   ( / )" aria-label="Search shortcuts" />
   </header>
@@ -221,8 +289,37 @@
     align-items: center;
     gap: 6px;
   }
-  .os {
+  .hint {
+    margin-top: 6px;
+    font-size: 11.5px;
+    background: rgba(255, 255, 255, 0.95);
+    color: #7a1240;
+    border-radius: 6px;
+    padding: 4px 8px;
+  }
+  .pin {
     margin-left: auto;
+    border: 1px solid rgba(255, 255, 255, 0.5);
+    background: none;
+    color: #fff;
+    font: 600 11px system-ui, sans-serif;
+    padding: 2px 8px;
+    border-radius: 999px;
+    cursor: pointer;
+    height: auto;
+    opacity: 0.85;
+  }
+  .pin.on {
+    background: #fff;
+    color: #c2185b;
+    opacity: 1;
+  }
+  .pin:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  .os {
+    margin-left: 6px;
     display: flex;
     background: rgba(255, 255, 255, 0.18);
     border-radius: 999px;

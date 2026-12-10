@@ -23,6 +23,11 @@ export function copyStyles(from: Document, to: Document) {
   to.documentElement.style.cssText = from.documentElement.style.cssText;
 }
 
+/** Can this browser keep a page window on top of other windows? */
+export const canPinWindow = () => !!window.documentPictureInPicture;
+/** Can it float a video on top (Safari, Chrome): used for a mini view. */
+export const canPinVideo = () => !!document.pictureInPictureEnabled && 'requestPictureInPicture' in HTMLVideoElement.prototype;
+
 export interface Popout {
   win: Window;
   kind: 'pip' | 'popup';
@@ -37,14 +42,14 @@ export interface Popout {
 export async function openPopout(
   title: string,
   size: { width: number; height: number },
-  render: (doc: Document, win: Window) => () => void,
+  render: (doc: Document, win: Window, kind: 'pip' | 'popup') => () => void,
   onclosed: () => void,
-  prefer: 'pip' | 'popup' = 'pip',
+  prefer: 'pip' | 'popup' | 'pip-only' = 'pip',
 ): Promise<Popout | null> {
   let win: Window | null = null;
   let kind: Popout['kind'] = 'popup';
   const pip = window.documentPictureInPicture;
-  if (prefer === 'pip' && pip) {
+  if (prefer !== 'popup' && pip) {
     try {
       win = await pip.requestWindow(size);
       kind = 'pip';
@@ -52,6 +57,7 @@ export async function openPopout(
       win = null;
     }
   }
+  if (!win && prefer === 'pip-only') return null;
   if (!win) {
     win = window.open('', 'pubfig-shortcuts', `popup,width=${size.width},height=${size.height}`);
     if (!win) return null;
@@ -64,7 +70,7 @@ export async function openPopout(
   doc.title = title;
   copyStyles(document, doc);
   doc.body.style.margin = '0';
-  const cleanup = render(doc, win);
+  const cleanup = render(doc, win, kind);
   let done = false;
   const finish = () => {
     if (done) return;
