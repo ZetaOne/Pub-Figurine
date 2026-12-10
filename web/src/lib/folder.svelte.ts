@@ -9,7 +9,8 @@
 
 import { processedDims } from './adjust';
 import { addHeaders } from './actions';
-import { defaultChannels, getAsset, intensityOf, mergePng, percentiles, registerAsset } from './assets';
+import { defaultChannels, getAsset, intensityOf, mergePng, percentiles, registerAsset, sniffMime } from './assets';
+import { pdfPages } from './pdfimport';
 import { channelSets, IMAGE_RE, labelLetter, lettersIn, resolveLink, type FileEntry, type RGB } from './folderMatch';
 import { computeLabels, coverCrop } from './layout';
 import { PT_TO_MM, type AssetMeta, type FileLink, type ImageItem, type Item, type Page, type PlaceholderItem } from './model';
@@ -284,7 +285,15 @@ class Folder {
     if (hit) return hit;
     try {
       const f = await e.file();
-      const meta = await registerAsset(new Uint8Array(await f.arrayBuffer()), f.name);
+      let bytes: Uint8Array = new Uint8Array(await f.arrayBuffer());
+      let name = f.name;
+      if (sniffMime(bytes, name) === 'application/pdf') {
+        // A linked PDF fills its panel with page 1, as vectors.
+        const pg = (await pdfPages(bytes, name, [0])).pages[0];
+        bytes = pg.bytes;
+        name = pg.name;
+      }
+      const meta = await registerAsset(bytes, name);
       editor.project.assets[meta.id] = meta;
       cache.set(e.path, meta);
       return meta;

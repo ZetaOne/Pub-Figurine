@@ -1,6 +1,7 @@
 // Editor state (Svelte 5 runes) with snapshot-based undo/redo and autosave.
 
-import { defaultChannels, onAssetsChanged, registerAsset } from './assets';
+import { defaultChannels, onAssetsChanged, registerAsset, sniffMime } from './assets';
+import { pdfPages } from './pdfimport';
 import { commonPrefix, pathOf, setPath, units as groupUnits } from './groups';
 import { readingOrder } from './layout';
 import { defaultScaleBar, newPage, newProject, uid, type AssetMeta, type FileLink, type ImageItem, type Item, type Page, type PlaceholderItem, type Project, type RoiKind } from './model';
@@ -315,11 +316,26 @@ class Editor {
   async importFiles(files: File[], drop?: { x: number; y: number; targetId?: string }, links?: FileLink[]): Promise<ImageItem[]> {
     const metas: AssetMeta[] = [];
     const metaLinks: (FileLink | undefined)[] = [];
+    /** PDF pages keep their printed width when placed freely. */
+    const natural = new Map<number, number>();
     this.busy = `Importing ${files.length} file(s)…`;
     try {
       for (const [k, f] of files.entries()) {
         try {
           const bytes = new Uint8Array(await f.arrayBuffer());
+          if (sniffMime(bytes, f.name) === 'application/pdf') {
+            this.busy = `Reading ${f.name}…`;
+            const { pages, total } = await pdfPages(bytes, f.name);
+            if (total > pages.length) this.flash(`${f.name}: imported the first ${pages.length} of ${total} pages`, 6000);
+            for (const pg of pages) {
+              const meta = await registerAsset(pg.bytes, pg.name);
+              this.project.assets[meta.id] = meta;
+              metas.push(meta);
+              metaLinks.push(undefined);
+              natural.set(metas.length - 1, pg.widthMm);
+            }
+            continue;
+          }
           const meta = await registerAsset(bytes, f.name);
           this.project.assets[meta.id] = meta;
           metas.push(meta);
@@ -360,7 +376,7 @@ class Editor {
         page.items[page.items.indexOf(holder)] = img;
         created.push(img);
       } else {
-        const w = Math.min(60, page.widthMm / 2);
+        const w = Math.min(natural.get(k) ?? 60, natural.has(k) ? page.widthMm - 20 : page.widthMm / 2);
         const x = drop ? drop.x - w / 2 + offset : 10 + offset;
         const y = drop ? drop.y - (w * meta.height) / meta.width / 2 + offset : 10 + offset;
         const img = this.imageItemFor(meta, { x, y, w });

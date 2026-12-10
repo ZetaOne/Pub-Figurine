@@ -3,7 +3,8 @@
 import { angledBox, bandSignal, ladderBands, laneCentres, type Signal } from './blot';
 import { pathOf, setPath } from './groups';
 import { mathSize, texOf, typeset } from './math';
-import { getAsset, plotFrameOf, renderPixels, sourceSize } from './assets';
+import { getAsset, plotFrameOf, registerAsset, renderPixels, sourceSize } from './assets';
+import { renderChart, type ChartSpec } from './chart';
 import { alignFrames, type FramePanel } from './plotalign';
 import { ensureFont, noteRecent } from './fonts.svelte';
 import { arrangeInGrid, gridCells, makePlaceholders, readingOrder, unionBox, type GridSpec, layoutCells, type LayoutArea } from './layout';
@@ -623,4 +624,45 @@ export function alignPlotFrames(items: Item[], mode: 'move' | 'fit'): { aligned:
   its.forEach((it, i) => Object.assign(it, { x: ps[i].x, y: ps[i].y, w: ps[i].w, h: ps[i].h }));
   editor.commit();
   return { aligned: ps.length, missing };
+}
+
+// ---------- plot builder ----------
+
+async function chartAsset(spec: ChartSpec) {
+  const { svg } = renderChart(spec);
+  const meta = await registerAsset(new TextEncoder().encode(svg), `${spec.title || spec.yLabel || 'chart'} (${spec.kind}).svg`);
+  editor.project.assets[meta.id] = meta;
+  return meta;
+}
+
+/** Place a new chart at its physical size, or fill the selected placeholder. */
+export async function insertChart(spec: ChartSpec): Promise<ImageItem> {
+  const meta = await chartAsset(spec);
+  const page = editor.page;
+  const holder = editor.selected.length === 1 && editor.selected[0].type === 'placeholder' ? (editor.selected[0] as PlaceholderItem) : undefined;
+  const at = holder ?? { x: 10, y: 10, w: Math.min(spec.widthMm, page.widthMm - 20) };
+  const img = editor.imageItemFor(meta, holder ? { x: holder.x, y: holder.y, w: holder.w } : at);
+  img.chart = structuredClone(spec);
+  img.plotFont = true;
+  if (holder) {
+    img.label = holder.label;
+    page.items[page.items.indexOf(holder)] = img;
+  } else page.items.push(img);
+  editor.selection = [img.id];
+  editor.commit();
+  return page.items.find((i) => i.id === img.id) as ImageItem;
+}
+
+/** Redraw an existing chart panel from changed data or settings; keeps its place and width. */
+export async function updateChart(item: ImageItem, spec: ChartSpec) {
+  const meta = await chartAsset(spec);
+  const sized = item.chart && (item.chart.widthMm !== spec.widthMm || item.chart.heightMm !== spec.heightMm);
+  item.assetId = meta.id;
+  item.crop = { x: 0, y: 0, w: meta.width, h: meta.height };
+  if (sized) item.w = spec.widthMm;
+  item.h = (item.w * meta.height) / meta.width;
+  item.chart = structuredClone(spec);
+  // Text indices may have changed; the builder now holds the labels.
+  item.plotEdits = undefined;
+  editor.commit();
 }

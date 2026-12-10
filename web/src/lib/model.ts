@@ -3,6 +3,7 @@
 // SHA-256 of their bytes), so it is deterministic, diffable and versioned.
 
 import type { PlotEdits } from './plotsvg';
+import type { ChartSpec } from './chart';
 import type { AdjustOp } from './adjust';
 import type { MathRender } from './math';
 
@@ -126,6 +127,8 @@ export interface ImageItem extends Base {
   plotFont?: boolean;
   /** SVG plots: changed texts and colours (see plotsvg.ts). */
   plotEdits?: PlotEdits;
+  /** Charts made in the plot builder: the data and settings, to edit it again (see chart.ts). */
+  chart?: ChartSpec;
   /** Colour map applied to the panel's intensity (see colormaps.ts). */
   lut?: { id: string; reverse?: boolean };
   /** Regions of interest drawn on the panel (see rois.ts). */

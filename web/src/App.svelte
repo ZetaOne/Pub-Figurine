@@ -14,6 +14,7 @@
   import { addBracket, addColorbar, addShape, newText } from './lib/actions';
   import CommandPalette, { type Command } from './components/CommandPalette.svelte';
   import LegendDialog from './components/LegendDialog.svelte';
+  import ChartDialog from './components/ChartDialog.svelte';
   import SnapshotsDialog from './components/SnapshotsDialog.svelte';
   import { svgInfo } from './lib/assets';
   import { copyPageImage, downloadLayout, downloadProvenance } from './lib/exporter';
@@ -33,6 +34,7 @@
   let showFolder = $state(false);
   let showIcons = $state(false);
   let showLegend = $state(false);
+  let showChart = $state(false);
   let showSnaps = $state(false);
   let showPalette = $state(false);
   $effect(() => {
@@ -63,6 +65,7 @@
       { id: 'legend', group: 'Figure', label: 'Figure legend…', run: () => (showLegend = true) },
       { id: 'snaps', group: 'Figure', label: 'Snapshots (named versions)…', run: () => (showSnaps = true) },
       { id: 'images', group: 'Insert', label: 'Add images…', run: () => fileInput.click() },
+      { id: 'chart', group: 'Insert', label: 'Chart from data (bar, box, violin, scatter)…', run: () => (showChart = true) },
       { id: 'text', group: 'Insert', label: 'Text', run: addText },
       { id: 'arrow', group: 'Insert', label: 'Arrow', run: () => addShape('arrow') },
       { id: 'line', group: 'Insert', label: 'Line', run: () => addShape('line') },
@@ -184,7 +187,7 @@
       return;
     }
     if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); showPalette = !showPalette; return; }
-    if (showPalette || showLegend || showSnaps) return;
+    if (showPalette || showLegend || showSnaps || showChart) return;
     if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveProject(); return; }
     if (mod && e.key.toLowerCase() === 'e') { e.preventDefault(); showExport = true; return; }
     if (mod && e.altKey && e.code === 'KeyC' && editor.selected.length === 1) { e.preventDefault(); copyStyle(editor.selected[0]); return; }
@@ -217,7 +220,7 @@
   async function onPaste(e: ClipboardEvent) {
     if (showStart) return;
     if (isTyping(e as unknown as KeyboardEvent)) return;
-    const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+    const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/') || f.type === 'application/pdf');
     if (files.length) {
       e.preventDefault();
       await editor.importFiles(files.map((f, i) => new File([f], f.name || `pasted-${i + 1}.png`, { type: f.type })));
@@ -266,8 +269,9 @@
     <nav class="rail" aria-label="Tools">
       <button class="tile" onclick={home} title="Start page: templates and recent figures"><Icon name="pages" size={22} />Home</button>
       <button class="tile" class:on={!editor.selection.length} onclick={() => editor.select([])} title="Page size, panel grid and figure style"><Icon name="grid" size={22} />Layout</button>
-      <button class="tile" onclick={() => fileInput.click()} title="PNG, JPEG, TIFF (incl. 16-bit / multichannel / ImageJ / OME), SVG"><Icon name="image" size={22} />Images</button>
+      <button class="tile" onclick={() => fileInput.click()} title="PNG, JPEG, TIFF (incl. 16-bit / multichannel / ImageJ / OME), SVG, PDF (pages as vectors)"><Icon name="image" size={22} />Images</button>
       <button class="tile" class:on={showFolder} onclick={() => { showFolder = !showFolder; showIcons = false; }} title="Link a folder on this computer: panels follow its files"><Icon name="folder" size={22} />Folder</button>
+      <button class="tile" onclick={() => (showChart = true)} title="Chart from pasted data: bar with dots, box, violin, scatter"><Icon name="chart" size={22} />Chart</button>
       <button class="tile" onclick={addText} title="Add text (supports x^2, H_&#123;2&#125;O)"><Icon name="text" size={22} />Text</button>
       <div class="flywrap">
         <button class="tile" class:on={showShapes} onclick={() => (showShapes = !showShapes)} title="Arrows, lines and shapes"><Icon name="shapes" size={22} />Shapes</button>
@@ -328,7 +332,7 @@
   bind:this={fileInput}
   type="file"
   multiple
-  accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,image/tiff,.tif,.tiff,image/svg+xml,.svg"
+  accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,image/tiff,.tif,.tiff,image/svg+xml,.svg,application/pdf,.pdf"
   hidden
   onchange={(e) => {
     const files = [...(e.currentTarget.files ?? [])];
@@ -352,6 +356,7 @@
 {#if showExport}<ExportDialog onclose={() => (showExport = false)} />{/if}
 {#if showPython}<ScriptPanel onclose={() => (showPython = false)} />{/if}
 {#if showLegend}<LegendDialog onclose={() => (showLegend = false)} />{/if}
+{#if showChart}<ChartDialog onclose={() => (showChart = false)} />{/if}
 {#if showSnaps}<SnapshotsDialog onclose={() => (showSnaps = false)} />{/if}
 {#if showPalette}<CommandPalette {commands} onclose={() => (showPalette = false)} />{/if}
 

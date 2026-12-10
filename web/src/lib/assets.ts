@@ -187,7 +187,7 @@ export async function registerAsset(bytes: Uint8Array, name: string, known?: Ass
   if (existing) return existing.meta;
   const mime = known?.mime ?? sniffMime(bytes, name);
   if (!mime) throw new Error(`${name}: unsupported file type`);
-  if (mime === 'application/pdf') throw new Error(`${name}: PDF import is not supported yet — export the plot as SVG instead.`);
+  if (mime === 'application/pdf') throw new Error(`${name}: PDF pages are imported as SVG — use the import button or drop the file on the canvas.`);
   const rt: Runtime = { meta: { id, name, mime, kind: 'raster', width: 0, height: 0, bytes: bytes.length }, bytes };
 
   if (mime === 'image/tiff') {

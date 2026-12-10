@@ -11,6 +11,7 @@
     bracket: '<path d="M4 18v-8h16v8"/><path d="M9.5 6.5l1-2 1 2M12.5 6.5l1-2 1 2" stroke-width="1.4"/>',
     colorbar: '<rect x="4" y="9" width="16" height="6" rx="1"/><path d="M8 9v6M12 9v6M16 9v6" opacity=".45"/><path d="M4 18.5v1.5M12 18.5v1.5M20 18.5v1.5"/>',
     command: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12 15h5"/>',
+    chart: '<path d="M4 4v16h16"/><rect x="7" y="11" width="3" height="6"/><rect x="12.5" y="7" width="3" height="10"/><circle cx="18.5" cy="6" r="1"/>',
     legend: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 15.5h7M9 9h3"/>',
     history: '<path d="M3.5 12a8.5 8.5 0 102.6-6.1M3.5 4v4.5H8"/><path d="M12 7.5V12l3 2"/>',
     stack: '<path d="M12 3l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5" /><path d="M3 17.5l9 4.5 9-4.5" opacity=".5"/>',

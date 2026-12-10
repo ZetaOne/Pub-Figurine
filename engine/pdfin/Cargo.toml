@@ -1,0 +1,19 @@
+[package]
+name = "pubfig-pdfin"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "PDF page → SVG import for Pub-Figurine (loaded on demand, kept out of the main engine)"
+repository = "https://github.com/ZetaOne/Pub-Figurine"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen = "=0.2.130"
+hayro-svg = "0.10"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1

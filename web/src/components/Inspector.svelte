@@ -10,6 +10,7 @@
   import BlotTools from './BlotTools.svelte';
   import RoiTools from './RoiTools.svelte';
   import PlotEditor from './PlotEditor.svelte';
+  import ChartDialog from './ChartDialog.svelte';
   import { hasEdits } from '../lib/plotsvg';
   import { mathState } from '../lib/mathState.svelte';
   import { COLORMAPS } from '../lib/colormaps';
@@ -48,6 +49,7 @@
   let split = $state({ grayscale: true, names: true, gutterMm: 1.5 });
   let textArea = $state<HTMLTextAreaElement | null>(null);
   let plotEditing = $state<ImageItem | null>(null);
+  let chartEditing = $state<ImageItem | null>(null);
   function lineUp(mode: 'move' | 'fit') {
     const r = alignPlotFrames(items, mode);
     editor.flash(r.aligned ? `Plot frames lined up in ${r.aligned} plots${r.missing ? ` (no frame found in ${r.missing})` : ''}` : 'No plot frames found to line up: each plot needs axis lines or a clip box');
@@ -376,8 +378,9 @@
           {#if t}
             {@const ps = printedSizes(t, one.crop.w, one.w)}
             <section>
-              <h3>Plot text</h3>
+              <h3>{one.chart ? 'Chart' : 'Plot text'}</h3>
               <div class="btns">
+                {#if one.chart}<button onclick={() => (chartEditing = one)} title="Change the data, chart type, labels, size and colours">Edit chart data…</button>{/if}
                 <button onclick={() => (plotEditing = one)} title="Click inside the plot to change tick labels, titles and series colours">Edit plot texts &amp; colours…</button>
                 {#if hasEdits(one.plotEdits)}<button class="small" onclick={() => { one.plotEdits = undefined; commit(); }}>Restore original</button>{/if}
               </div>
@@ -632,6 +635,7 @@
 </div>
 
 {#if plotEditing}<PlotEditor item={plotEditing} onclose={() => (plotEditing = null)} />{/if}
+{#if chartEditing}<ChartDialog item={chartEditing} onclose={() => (chartEditing = null)} />{/if}
 
 <style>
   .inspector :global(.mono) {

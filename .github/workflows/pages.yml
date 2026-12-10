@@ -28,7 +28,9 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: engine
+          workspaces: |
+            engine
+            engine/pdfin
 
       - name: Install wasm-bindgen CLI (must match the crate version)
         uses: taiki-e/install-action@v2
@@ -37,6 +39,10 @@ jobs:
 
       - name: Engine tests
         working-directory: engine
+        run: cargo test --release
+
+      - name: PDF import module tests
+        working-directory: engine/pdfin
         run: cargo test --release
 
       - name: Install binaryen (wasm-opt)
@@ -50,6 +56,15 @@ jobs:
           wasm-opt -Os --all-features ../web/src/pkg/pubfig_engine_bg.wasm -o ../web/src/pkg/pubfig_engine_bg.wasm \
             || echo "wasm-opt failed; shipping unoptimised wasm"
           ls -la ../web/src/pkg
+
+      - name: Build WASM PDF import module (loaded on demand)
+        working-directory: engine/pdfin
+        run: |
+          cargo build --release --target wasm32-unknown-unknown
+          wasm-bindgen --target web --out-dir ../../web/src/pkg-pdf target/wasm32-unknown-unknown/release/pubfig_pdfin.wasm
+          wasm-opt -Os --all-features ../../web/src/pkg-pdf/pubfig_pdfin_bg.wasm -o ../../web/src/pkg-pdf/pubfig_pdfin_bg.wasm \
+            || echo "wasm-opt failed; shipping unoptimised wasm"
+          ls -la ../../web/src/pkg-pdf
 
       - uses: actions/setup-node@v4
         with:

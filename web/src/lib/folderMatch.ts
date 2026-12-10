@@ -13,7 +13,7 @@ export interface FileEntry {
   modified: number;
 }
 
-export const IMAGE_RE = /\.(png|jpe?g|tiff?|svg|webp|gif|bmp)$/i;
+export const IMAGE_RE = /\.(png|jpe?g|tiff?|svg|pdf|webp|gif|bmp)$/i;
 
 export interface PathParts {
   dir: string;
