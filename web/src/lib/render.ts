@@ -460,11 +460,21 @@ function renderItemBody(it: Item, project: Project, page: Page, opts: RenderOpti
   }
 }
 
-export function renderLabels(page: Page, project: Project, mode: RenderOptions['mode'] = 'preview'): string {
+export interface LabelPos {
+  id: string;
+  text: string;
+  /** Baseline start, mm. */
+  x: number;
+  y: number;
+  color: string;
+}
+
+/** Where each panel letter goes (baseline start), as drawn by renderLabels. */
+export function labelPositions(page: Page, project: Project, mode: RenderOptions['mode'] = 'preview'): LabelPos[] {
   const st = project.style;
   const labels = computeLabels(page, st.labelFormat);
   const fs = st.labelSizePt * PT_TO_MM;
-  let out = '';
+  const out: LabelPos[] = [];
   for (const it of page.items) {
     const text = labels.get(it.id);
     if (!text || it.hidden) continue;
@@ -477,19 +487,18 @@ export function renderLabels(page: Page, project: Project, mode: RenderOptions['
       const block = p.length ? page.items.filter((i) => !i.hidden && i.type !== 'image' && i.type !== 'placeholder' && p.every((g, k) => pathOf(i)[k] === g)) : [];
       if (block.length) b = unionBox([it, ...block]);
     }
-    let x: number, y: number, color: string;
-    if (st.labelPosition === 'inside') {
-      x = b.x + 1.2 + st.labelOffsetMm.x;
-      y = b.y + 1.2 + fs * CAP_HEIGHT + st.labelOffsetMm.y;
-      color = st.labelInsideColor;
-    } else {
-      x = b.x + st.labelOffsetMm.x;
-      y = b.y - 1.0 + st.labelOffsetMm.y;
-      color = st.labelColor;
-    }
-    out += `<text x="${n(x)}" y="${n(y)}" fill="${esc(color)}" ${fontAttrs(st.fontFamily, st.labelSizePt, st.labelBold, false)}>${esc(text)}</text>`;
+    if (st.labelPosition === 'inside')
+      out.push({ id: it.id, text, x: b.x + 1.2 + st.labelOffsetMm.x, y: b.y + 1.2 + fs * CAP_HEIGHT + st.labelOffsetMm.y, color: st.labelInsideColor });
+    else out.push({ id: it.id, text, x: b.x + st.labelOffsetMm.x, y: b.y - 1.0 + st.labelOffsetMm.y, color: st.labelColor });
   }
   return out;
+}
+
+export function renderLabels(page: Page, project: Project, mode: RenderOptions['mode'] = 'preview'): string {
+  const st = project.style;
+  return labelPositions(page, project, mode)
+    .map((l) => `<text x="${n(l.x)}" y="${n(l.y)}" fill="${esc(l.color)}" ${fontAttrs(st.fontFamily, st.labelSizePt, st.labelBold, false)}>${esc(l.text)}</text>`)
+    .join('');
 }
 
 /** Inner SVG content of a page (no root element). */

@@ -1,0 +1,22 @@
+[package]
+name = "pubfig-codecs"
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+description = "Chunk and tile decompression for Pub-Figurine's whole-slide and OME-Zarr reader (loaded on demand)"
+repository = "https://github.com/ZetaOne/Pub-Figurine"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen = "=0.2.130"
+ruzstd = "0.8"
+lz4_flex = { version = "0.11", default-features = false, features = ["std"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+weezl = "0.1"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1

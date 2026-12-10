@@ -5,14 +5,15 @@ import { zipSync, type Zippable } from 'fflate';
 import { exportSource, type ImageSource } from './assets';
 import { colour } from './colour.svelte';
 import { runExport } from './engine';
-import { computeLabels, readingOrder } from './layout';
+import { bbox, computeLabels, readingOrder } from './layout';
 import { MM_PER_IN, type ImageItem, type Page, type Project } from './model';
 import { download, safeName } from './project';
 import { provenance, provenanceCsv } from './legend';
-import { renderPage } from './render';
+import { labelPositions, renderItem, renderPage } from './render';
+import { buildPptx, isNative, labelBox, picture, pictureBox, shape, textItem, type Slide } from './pptx';
 import { ensureMath } from './mathState.svelte';
 
-export type ExportFormat = 'pdf' | 'png' | 'tiff' | 'svg' | 'svg-outlined' | 'eps';
+export type ExportFormat = 'pdf' | 'png' | 'tiff' | 'svg' | 'svg-outlined' | 'eps' | 'pptx';
 
 export interface ExportOptions {
   format: ExportFormat;
@@ -67,8 +68,9 @@ const MIME: Record<ExportFormat, string> = {
   svg: 'image/svg+xml',
   'svg-outlined': 'image/svg+xml',
   eps: 'application/postscript',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
 };
-const EXT: Record<ExportFormat, string> = { pdf: 'pdf', png: 'png', tiff: 'tif', svg: 'svg', 'svg-outlined': 'svg', eps: 'eps' };
+const EXT: Record<ExportFormat, string> = { pdf: 'pdf', png: 'png', tiff: 'tif', svg: 'svg', 'svg-outlined': 'svg', eps: 'eps', pptx: 'pptx' };
 
 export async function runExportJob(project: Project, pageIndex: number, o: ExportOptions, progress: (msg: string) => void): Promise<void> {
   const pages = o.pages === 'all' ? project.pages : [project.pages[pageIndex]];
@@ -76,6 +78,12 @@ export async function runExportJob(project: Project, pageIndex: number, o: Expor
   progress('Preparing images…');
   const svgs: string[] = [];
   for (const p of pages) svgs.push(await exportSvgFor(p, project));
+
+  if (o.format === 'pptx') {
+    const data = await exportPptx(project, pages, Math.min(o.dpi, 600), progress);
+    download(data, `${base}.pptx`, MIME.pptx);
+    return;
+  }
 
   if (o.format === 'pdf') {
     progress('Writing PDF (WebAssembly)…');
@@ -185,4 +193,86 @@ export function downloadProvenance(project: Project, format: 'csv' | 'json') {
   const rows = provenance(project);
   if (format === 'csv') download(provenanceCsv(rows), `${safeName(project.name)}-provenance.csv`, 'text/csv');
   else download(JSON.stringify({ figure: project.name, generated: new Date().toISOString(), generator: 'Pub-Figurine', panels: rows }, null, 2), `${safeName(project.name)}-provenance.json`, 'application/json');
+}
+
+// ---------- PowerPoint ----------
+
+/** Measure what an SVG fragment really covers (tick labels, titles…), in mm. */
+function measureFragment(body: string, page: Page): { x: number; y: number; w: number; h: number } | null {
+  if (typeof document === 'undefined') return null;
+  const host = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  host.setAttribute('viewBox', `0 0 ${page.widthMm} ${page.heightMm}`);
+  host.setAttribute('style', 'position:fixed;left:-99999px;top:0;width:1000px;height:1000px;visibility:hidden');
+  host.innerHTML = `<g>${body}</g>`;
+  document.body.appendChild(host);
+  try {
+    const b = (host.firstElementChild as SVGGElement).getBBox();
+    return b.width || b.height ? { x: b.x, y: b.y, w: b.width, h: b.height } : null;
+  } catch {
+    return null;
+  } finally {
+    host.remove();
+  }
+}
+
+const union = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number } | null) => {
+  if (!b) return a;
+  const x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+};
+
+async function exportPptx(project: Project, pages: Page[], dpi: number, progress: (msg: string) => void): Promise<Uint8Array> {
+  const media = new Map<string, Uint8Array>();
+  const slides: Slide[] = [];
+  let nImg = 0;
+  for (const [pi, page] of pages.entries()) {
+    progress(`Building slide ${pi + 1}/${pages.length}…`);
+    await ensureMath(page.items);
+    const opts = { mode: 'export' as const, source: (_: ImageItem) => null as ImageSource | null };
+    const sources = new Map<string, ImageSource | null>();
+    for (const it of page.items) if (it.type === 'image' && !it.hidden) sources.set(it.id, await exportSource(it, project.style.fontFamily));
+    opts.source = (it: ImageItem) => sources.get(it.id) ?? null;
+    const slide: Slide = { shapes: [], background: page.background && page.background !== '#ffffff' ? page.background : undefined, rels: new Map() };
+    let id = 2;
+    for (const it of page.items) {
+      if (it.hidden || it.type === 'placeholder') continue;
+      if (isNative(it)) {
+        slide.shapes.push(it.type === 'text' ? textItem(id, it, project) : shape(id, it as never));
+        id++;
+        continue;
+      }
+      const body = renderItem(it, project, page, opts);
+      if (!body) continue;
+      let box = bbox(it);
+      if (it.type !== 'image') box = union(box, measureFragment(body, page));
+      box = pictureBox(it, box);
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${box.w}mm" height="${box.h}mm" viewBox="${box.x} ${box.y} ${box.w} ${box.h}">${body}</svg>`;
+      progress(`Slide ${pi + 1}: rendering ${it.type === 'image' ? project.assets[it.assetId]?.name ?? 'image' : it.type}…`);
+      const png = await runExport({ op: 'raster', svg, dpi, format: 'png', color: 'rgba', compression: 'deflate' });
+      const k = ++nImg;
+      media.set(`image${k}.png`, png);
+      const pngRel = `rId${slide.rels.size + 2}`;
+      slide.rels.set(pngRel, `image${k}.png`);
+      // Vector copy for everything that is not a photo/micrograph.
+      const vector = it.type !== 'image' || project.assets[it.assetId]?.kind === 'svg';
+      let svgRel: string | undefined;
+      if (vector) {
+        try {
+          const outlined = await runExport<string>({ op: 'outline', svg });
+          media.set(`image${k}.svg`, new TextEncoder().encode(outlined));
+          svgRel = `rId${slide.rels.size + 2}`;
+          slide.rels.set(svgRel, `image${k}.svg`);
+        } catch (e) {
+          console.warn('No SVG copy for', it.type, e);
+        }
+      }
+      const name = it.type === 'image' ? project.assets[it.assetId]?.name ?? 'Image' : it.type === 'text' ? 'Equation' : it.type[0].toUpperCase() + it.type.slice(1);
+      slide.shapes.push(picture(id, `${name} ${id}`, it.type === 'image' ? name : it.type === 'text' ? it.text : name, box, pngRel, svgRel));
+      id++;
+    }
+    for (const l of labelPositions(page, project, 'export')) slide.shapes.push(labelBox(id++, l, project));
+    slides.push(slide);
+  }
+  progress('Writing PowerPoint file…');
+  return buildPptx(slides, media, pages[0], project.name);
 }

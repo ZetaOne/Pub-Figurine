@@ -5,6 +5,7 @@ dist/
 web/public/pkg/
 web/src/pkg/
 web/src/pkg-pdf/
+web/src/pkg-codecs/
 .DS_Store
 *.log
 __pycache__/

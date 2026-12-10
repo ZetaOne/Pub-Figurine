@@ -15,6 +15,7 @@
   import CommandPalette, { type Command } from './components/CommandPalette.svelte';
   import LegendDialog from './components/LegendDialog.svelte';
   import ChartDialog from './components/ChartDialog.svelte';
+  import SlideDialog from './components/SlideDialog.svelte';
   import SnapshotsDialog from './components/SnapshotsDialog.svelte';
   import { svgInfo } from './lib/assets';
   import { copyPageImage, downloadLayout, downloadProvenance } from './lib/exporter';
@@ -65,6 +66,7 @@
       { id: 'legend', group: 'Figure', label: 'Figure legend…', run: () => (showLegend = true) },
       { id: 'snaps', group: 'Figure', label: 'Snapshots (named versions)…', run: () => (showSnaps = true) },
       { id: 'images', group: 'Insert', label: 'Add images…', run: () => fileInput.click() },
+      { id: 'slide', group: 'Insert', label: 'Region from a whole-slide image / OME-Zarr…', run: () => (editor.slideOpen = true) },
       { id: 'chart', group: 'Insert', label: 'Chart from data (bar, box, violin, scatter)…', run: () => (showChart = true) },
       { id: 'text', group: 'Insert', label: 'Text', run: addText },
       { id: 'arrow', group: 'Insert', label: 'Arrow', run: () => addShape('arrow') },
@@ -187,7 +189,7 @@
       return;
     }
     if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); showPalette = !showPalette; return; }
-    if (showPalette || showLegend || showSnaps || showChart) return;
+    if (showPalette || showLegend || showSnaps || showChart || editor.slideOpen) return;
     if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveProject(); return; }
     if (mod && e.key.toLowerCase() === 'e') { e.preventDefault(); showExport = true; return; }
     if (mod && e.altKey && e.code === 'KeyC' && editor.selected.length === 1) { e.preventDefault(); copyStyle(editor.selected[0]); return; }
@@ -271,6 +273,7 @@
       <button class="tile" class:on={!editor.selection.length} onclick={() => editor.select([])} title="Page size, panel grid and figure style"><Icon name="grid" size={22} />Layout</button>
       <button class="tile" onclick={() => fileInput.click()} title="PNG, JPEG, TIFF (incl. 16-bit / multichannel / ImageJ / OME), SVG, PDF (pages as vectors)"><Icon name="image" size={22} />Images</button>
       <button class="tile" class:on={showFolder} onclick={() => { showFolder = !showFolder; showIcons = false; }} title="Link a folder on this computer: panels follow its files"><Icon name="folder" size={22} />Folder</button>
+      <button class="tile" onclick={() => (editor.slideOpen = true)} title="Whole-slide images (SVS, pyramidal / OME-TIFF) and OME-Zarr: pick a region at any resolution"><Icon name="slide" size={22} />Slide</button>
       <button class="tile" onclick={() => (showChart = true)} title="Chart from pasted data: bar with dots, box, violin, scatter"><Icon name="chart" size={22} />Chart</button>
       <button class="tile" onclick={addText} title="Add text (supports x^2, H_&#123;2&#125;O)"><Icon name="text" size={22} />Text</button>
       <div class="flywrap">
@@ -332,7 +335,7 @@
   bind:this={fileInput}
   type="file"
   multiple
-  accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,image/tiff,.tif,.tiff,image/svg+xml,.svg,application/pdf,.pdf"
+  accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,image/tiff,.tif,.tiff,image/svg+xml,.svg,application/pdf,.pdf,.svs,.btf"
   hidden
   onchange={(e) => {
     const files = [...(e.currentTarget.files ?? [])];
@@ -357,6 +360,7 @@
 {#if showPython}<ScriptPanel onclose={() => (showPython = false)} />{/if}
 {#if showLegend}<LegendDialog onclose={() => (showLegend = false)} />{/if}
 {#if showChart}<ChartDialog onclose={() => (showChart = false)} />{/if}
+{#if editor.slideOpen}<SlideDialog onclose={() => (editor.slideOpen = false)} />{/if}
 {#if showSnaps}<SnapshotsDialog onclose={() => (showSnaps = false)} />{/if}
 {#if showPalette}<CommandPalette {commands} onclose={() => (showPalette = false)} />{/if}
 

@@ -2,6 +2,9 @@
 
 import { defaultChannels, onAssetsChanged, registerAsset, sniffMime } from './assets';
 import { pdfPages } from './pdfimport';
+
+/** Whole-slide formats, and TIFFs too large to decode whole in the browser. */
+export const isSlideFile = (f: File) => /\.(svs|btf|tf8|tf2|bif)$/i.test(f.name) || (/\.(ome\.)?tiff?$/i.test(f.name) && f.size > 300e6);
 import { commonPrefix, pathOf, setPath, units as groupUnits } from './groups';
 import { readingOrder } from './layout';
 import { defaultScaleBar, newPage, newProject, uid, type AssetMeta, type FileLink, type ImageItem, type Item, type Page, type PlaceholderItem, type Project, type RoiKind } from './model';
@@ -34,6 +37,9 @@ class Editor {
   view = $state<ViewMode>('normal');
   status = $state('');
   busy = $state('');
+  /** A whole-slide image waiting in the region picker (see SlideDialog). */
+  slideFile = $state<File | null>(null);
+  slideOpen = $state(false);
   saveState = $state<'saved' | 'saving' | 'dirty'>('saved');
 
   #past: string[] = [];
@@ -322,6 +328,12 @@ class Editor {
     try {
       for (const [k, f] of files.entries()) {
         try {
+          if (isSlideFile(f)) {
+            // Too big to load whole: pick a region and resolution first.
+            this.slideFile = f;
+            this.slideOpen = true;
+            continue;
+          }
           const bytes = new Uint8Array(await f.arrayBuffer());
           if (sniffMime(bytes, f.name) === 'application/pdf') {
             this.busy = `Reading ${f.name}…`;
@@ -347,8 +359,12 @@ class Editor {
     } finally {
       this.busy = '';
     }
-    if (!metas.length) return [];
+    return this.placeAssets(metas, drop, metaLinks, natural);
+  }
 
+  /** Put registered assets on the page: into placeholders first, then freely. */
+  placeAssets(metas: AssetMeta[], drop?: { x: number; y: number; targetId?: string }, metaLinks: (FileLink | undefined)[] = [], natural = new Map<number, number>()): ImageItem[] {
+    if (!metas.length) return [];
     const page = this.page;
     let holders: PlaceholderItem[] = [];
     if (drop?.targetId) {
