@@ -572,7 +572,7 @@
     type="file"
     multiple
     hidden
-    accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,image/tiff,.tif,.tiff,image/svg+xml,.svg,application/pdf,.pdf,.svs,.btf"
+    accept="image/png,image/jpeg,image/gif,image/webp,image/bmp,image/tiff,.tif,.tiff,image/svg+xml,.svg,application/pdf,.pdf,.svs,.btf,.czi,.nd2,.lif"
     onchange={onPicked}
   />
   {#if editor.cropMode}

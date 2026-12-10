@@ -4,7 +4,7 @@ import { defaultChannels, onAssetsChanged, registerAsset, sniffMime } from './as
 import { pdfPages } from './pdfimport';
 
 /** Whole-slide formats, and TIFFs too large to decode whole in the browser. */
-export const isSlideFile = (f: File) => /\.(svs|btf|tf8|tf2|bif)$/i.test(f.name) || (/\.(ome\.)?tiff?$/i.test(f.name) && f.size > 300e6);
+export const isSlideFile = (f: File) => /\.(svs|btf|tf8|tf2|bif|czi|nd2|lif)$/i.test(f.name) || (/\.(ome\.)?tiff?$/i.test(f.name) && f.size > 300e6);
 import { commonPrefix, pathOf, setPath, units as groupUnits } from './groups';
 import { readingOrder } from './layout';
 import { defaultScaleBar, newPage, newProject, uid, type AssetMeta, type FileLink, type ImageItem, type Item, type Page, type PlaceholderItem, type Project, type RoiKind } from './model';

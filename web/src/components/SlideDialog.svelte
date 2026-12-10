@@ -8,6 +8,9 @@
   let { onclose }: { onclose: () => void } = $props();
 
   let slide = $state<Slide | null>(null);
+  /** All series of the open file (scenes, positions, LIF images). */
+  let series = $state<Slide[]>([]);
+  let seriesIndex = $state(0);
   let error = $state('');
   let busy = $state('');
   let url = $state('');
@@ -32,21 +35,50 @@
   const outUm = $derived(slide?.umPerPx && outLevel ? slide.umPerPx * outLevel.downsample : undefined);
   const tooBig = $derived(outW * outH * Math.max(1, chans.filter(Boolean).length) > 120e6);
 
-  async function open(fn: () => Promise<Slide>) {
+  /** Open a file by its type; the microscope readers load on demand. */
+  async function openFile(f: File): Promise<Slide[]> {
+    const src = fileSource(f);
+    if (/\.czi$/i.test(f.name)) return (await import('../lib/czi')).openCzi(src);
+    if (/\.nd2$/i.test(f.name)) return (await import('../lib/nd2')).openNd2(src);
+    if (/\.lif$/i.test(f.name)) return (await import('../lib/lif')).openLif(src);
+    return [await openTiffSlide(src)];
+  }
+
+  async function open(fn: () => Promise<Slide | Slide[]>) {
     error = '';
     busy = 'Reading…';
     slide = null;
+    series = [];
     ov = null;
     try {
-      const s = await fn();
-      slide = s;
-      chans = s.channels.map((_, i) => i < 6);
-      z = Math.floor(s.sizeZ / 2);
-      t = 0;
-      const l0 = s.levels[0];
-      // Start with the middle quarter of big slides, the whole of small ones.
-      region = l0.width * l0.height > 16e6 ? { x: Math.round(l0.width * 0.375), y: Math.round(l0.height * 0.375), w: Math.round(l0.width / 4), h: Math.round(l0.height / 4) } : { x: 0, y: 0, w: l0.width, h: l0.height };
-      await drawOverview();
+      const r = await fn();
+      series = Array.isArray(r) ? r : [r];
+      seriesIndex = 0;
+      await show(series[0]);
+    } catch (e) {
+      error = (e as Error).message;
+    } finally {
+      busy = '';
+    }
+  }
+
+  async function show(s: Slide) {
+    slide = s;
+    ov = null;
+    chans = s.channels.map((_, i) => i < 6);
+    z = Math.floor(s.sizeZ / 2);
+    t = 0;
+    const l0 = s.levels[0];
+    // Start with the middle quarter of big slides, the whole of small ones.
+    region = l0.width * l0.height > 16e6 ? { x: Math.round(l0.width * 0.375), y: Math.round(l0.height * 0.375), w: Math.round(l0.width / 4), h: Math.round(l0.height / 4) } : { x: 0, y: 0, w: l0.width, h: l0.height };
+    await drawOverview();
+  }
+  async function pickSeries(i: number) {
+    seriesIndex = i;
+    error = '';
+    busy = 'Reading…';
+    try {
+      await show(series[i]);
     } catch (e) {
       error = (e as Error).message;
     } finally {
@@ -59,13 +91,13 @@
     const f = editor.slideFile;
     if (f) {
       editor.slideFile = null;
-      open(() => openTiffSlide(fileSource(f)));
+      open(() => openFile(f));
     }
   });
 
   function pickFile(e: Event) {
     const f = (e.currentTarget as HTMLInputElement).files?.[0];
-    if (f) open(() => openTiffSlide(fileSource(f)));
+    if (f) open(() => openFile(f));
   }
   function pickDir(e: Event) {
     const files = [...((e.currentTarget as HTMLInputElement).files ?? [])];
@@ -199,19 +231,28 @@
 <svelte:window onkeydown={keydown} />
 
 <div class="backdrop" role="presentation" onclick={(e) => e.target === e.currentTarget && !busy && onclose()}>
-  <div class="dialog" role="dialog" aria-modal="true" aria-label="Whole-slide image or OME-Zarr">
+  <div class="dialog" role="dialog" aria-modal="true" aria-label="Slide, microscope file or OME-Zarr">
     <div class="top">
-      <h2>Region from a whole-slide image or OME-Zarr</h2>
+      <h2>Region from a slide, microscope file or OME-Zarr</h2>
     </div>
     <div class="sources">
-      <button onclick={() => fileInput?.click()} title="Aperio .svs, pyramidal TIFF / BigTIFF, OME-TIFF">Open slide file…</button>
+      <button onclick={() => fileInput?.click()} title="Aperio .svs, pyramidal TIFF / BigTIFF, OME-TIFF, Zeiss .czi, Nikon .nd2, Leica .lif">Open image file…</button>
       <button onclick={() => dirInput?.click()} title="The image's .zarr folder (with .zattrs or zarr.json)">Open OME-Zarr folder…</button>
       <input class="url" bind:value={url} placeholder="…or an OME-Zarr URL (https://…/image.zarr)" onkeydown={(e) => e.key === 'Enter' && openUrl()} />
       <button onclick={openUrl} disabled={!url.trim()}>Open URL</button>
-      <input bind:this={fileInput} type="file" accept=".svs,.tif,.tiff,.btf,.tf8,.tf2,.ome.tif,.ome.tiff" hidden onchange={pickFile} />
+      <input bind:this={fileInput} type="file" accept=".svs,.tif,.tiff,.btf,.tf8,.tf2,.ome.tif,.ome.tiff,.czi,.nd2,.lif" hidden onchange={pickFile} />
       <input bind:this={dirInput} type="file" webkitdirectory hidden onchange={pickDir} />
     </div>
 
+    {#if series.length > 1}
+      <label class="series">
+        Image
+        <select value={seriesIndex} onchange={(e) => pickSeries(+e.currentTarget.value)}>
+          {#each series as s, i (i)}<option value={i}>{i + 1}. {s.name}</option>{/each}
+        </select>
+        <span class="muted">{series.length} in this file</span>
+      </label>
+    {/if}
     {#if slide && L0}
       <p class="info">
         <b>{slide.name}</b> · {slide.format} · {fmt(L0.width)} × {fmt(L0.height)} px · {slide.levels.length} level{slide.levels.length === 1 ? '' : 's'}
@@ -262,7 +303,7 @@
         </div>
       </div>
     {:else if !busy && !error}
-      <p class="hint big">Opens Aperio SVS, pyramidal TIFF / BigTIFF and OME-TIFF files of any size (only the tiles you pick are read), and OME-Zarr images (Zarr v2 and v3, Blosc, Zstandard, LZ4, gzip) from a folder or a URL such as the Image Data Resource. Everything stays on your computer; URLs are read directly by your browser.</p>
+      <p class="hint big">Opens Aperio SVS, pyramidal TIFF / BigTIFF and OME-TIFF files of any size (only the tiles you pick are read), Zeiss CZI (mosaics and scenes; uncompressed, Zstd or JPEG), Nikon ND2 (NIS-Elements 4+) and Leica LIF files, and OME-Zarr images (Zarr v2 and v3, Blosc, Zstandard, LZ4, gzip) from a folder or a URL such as the Image Data Resource. Everything stays on your computer; URLs are read directly by your browser.</p>
     {/if}
     {#if error}<p class="error">{error}</p>{/if}
     <div class="actions">
@@ -412,5 +453,16 @@
     .cols {
       grid-template-columns: 1fr;
     }
+  }
+  .dialog .series {
+    display: flex;
+    flex-direction: row;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 8px;
+    margin: 8px 0 0;
+  }
+  .series select {
+    max-width: 420px;
   }
 </style>
