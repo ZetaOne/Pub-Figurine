@@ -43,7 +43,7 @@ export function preflight(project: Project): Issue[] {
         out.push({ level: 'warn', pageIndex: pi, itemId: it.id, message: 'Colour bar has the same minimum and maximum.' });
       if (it.type === 'bracket' && it.text && (it.fontPt ?? st.textSizePt) < st.minFontPt)
         out.push({ level: 'error', pageIndex: pi, itemId: it.id, message: `Bracket text is ${it.fontPt} pt — below the ${st.minFontPt} pt minimum.` });
-      if ((it.type === 'rect' || it.type === 'ellipse' || it.type === 'line' || it.type === 'arrow' || it.type === 'bracket') && thin(it.strokePt))
+      if ((it.type === 'rect' || it.type === 'ellipse' || it.type === 'line' || it.type === 'arrow' || it.type === 'bracket') && it.stroke !== 'none' && thin(it.strokePt))
         out.push({ level: 'warn', pageIndex: pi, itemId: it.id, message: `${kind(it.type)} line is ${it.strokePt} pt — lines under ${HAIRLINE_PT} pt can vanish in print.` });
       if (b.x < -0.01 || b.y < -0.01 || b.x + b.w > page.widthMm + 0.01 || b.y + b.h > page.heightMm + 0.01)
         out.push({ level: 'warn', pageIndex: pi, itemId: it.id, message: `${kind(it.type)} extends beyond the page edge.` });

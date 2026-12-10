@@ -11,11 +11,12 @@
   import FolderPanel from './components/FolderPanel.svelte';
   import IconPanel from './components/IconPanel.svelte';
   import { folder } from './lib/folder.svelte';
-  import { addBracket, addColorbar, addShape, newText } from './lib/actions';
+  import { addBracket, addColorbar, addQr, addShape, connectSelected, newText } from './lib/actions';
   import CommandPalette, { type Command } from './components/CommandPalette.svelte';
   import LegendDialog from './components/LegendDialog.svelte';
   import ChartDialog from './components/ChartDialog.svelte';
   import SlideDialog from './components/SlideDialog.svelte';
+  import PosterDialog from './components/PosterDialog.svelte';
   import SnapshotsDialog from './components/SnapshotsDialog.svelte';
   import { svgInfo } from './lib/assets';
   import { copyPageImage, downloadLayout, downloadProvenance } from './lib/exporter';
@@ -66,6 +67,10 @@
       { id: 'legend', group: 'Figure', label: 'Figure legend…', run: () => (showLegend = true) },
       { id: 'snaps', group: 'Figure', label: 'Snapshots (named versions)…', run: () => (showSnaps = true) },
       { id: 'images', group: 'Insert', label: 'Add images…', run: () => fileInput.click() },
+      { id: 'poster', group: 'Insert', label: 'New poster (columns or big takeaway)…', run: () => (editor.posterOpen = 'new') },
+      { id: 'poster-theme', group: 'Page', label: 'Poster colour theme…', run: () => (editor.posterOpen = 'theme') },
+      { id: 'qr', group: 'Insert', label: 'QR code', run: () => addQr() },
+      { id: 'connect', group: 'Arrange', label: 'Connect the two selected items with an arrow', run: () => connectSelected('arrow') },
       { id: 'slide', group: 'Insert', label: 'Region from a slide, microscope file (CZI, ND2, LIF) or OME-Zarr…', run: () => (editor.slideOpen = true) },
       { id: 'chart', group: 'Insert', label: 'Chart from data (bar, box, violin, scatter)…', run: () => (showChart = true) },
       { id: 'text', group: 'Insert', label: 'Text', run: addText },
@@ -189,7 +194,7 @@
       return;
     }
     if (mod && e.key.toLowerCase() === 'k') { e.preventDefault(); showPalette = !showPalette; return; }
-    if (showPalette || showLegend || showSnaps || showChart || editor.slideOpen) return;
+    if (showPalette || showLegend || showSnaps || showChart || editor.slideOpen || editor.posterOpen) return;
     if (mod && e.key.toLowerCase() === 's') { e.preventDefault(); saveProject(); return; }
     if (mod && e.key.toLowerCase() === 'e') { e.preventDefault(); showExport = true; return; }
     if (mod && e.altKey && e.code === 'KeyC' && editor.selected.length === 1) { e.preventDefault(); copyStyle(editor.selected[0]); return; }
@@ -275,6 +280,7 @@
       <button class="tile" class:on={showFolder} onclick={() => { showFolder = !showFolder; showIcons = false; }} title="Link a folder on this computer: panels follow its files"><Icon name="folder" size={22} />Folder</button>
       <button class="tile" onclick={() => (editor.slideOpen = true)} title="Whole-slide images (SVS, pyramidal / OME-TIFF), Zeiss CZI, Nikon ND2, Leica LIF and OME-Zarr: pick a region, plane and channels"><Icon name="slide" size={22} />Slide</button>
       <button class="tile" onclick={() => (showChart = true)} title="Chart from pasted data: bar with dots, box, violin, scatter"><Icon name="chart" size={22} />Chart</button>
+      <button class="tile" onclick={() => (editor.posterOpen = 'new')} title="Conference poster: columns or big-takeaway layout, colour themes, QR code"><Icon name="poster" size={22} />Poster</button>
       <button class="tile" onclick={addText} title="Add text (supports x^2, H_&#123;2&#125;O)"><Icon name="text" size={22} />Text</button>
       <div class="flywrap">
         <button class="tile" class:on={showShapes} onclick={() => (showShapes = !showShapes)} title="Arrows, lines and shapes"><Icon name="shapes" size={22} />Shapes</button>
@@ -284,6 +290,7 @@
               <button onclick={() => { addShape(k as 'arrow'); showShapes = false; }}><Icon name={k} size={18} /> {l}</button>
             {/each}
             <button onclick={() => { addBracket(); showShapes = false; }}><Icon name="bracket" size={18} /> Significance bracket</button>
+            <button onclick={() => { addQr(); showShapes = false; }}><Icon name="qr" size={18} /> QR code</button>
             <button onclick={() => { addColorbar(oneImage() ? (editor.selected[0] as never) : undefined); showShapes = false; }}><Icon name="colorbar" size={18} /> Colour bar</button>
           </div>
         {/if}
@@ -361,6 +368,7 @@
 {#if showLegend}<LegendDialog onclose={() => (showLegend = false)} />{/if}
 {#if showChart}<ChartDialog onclose={() => (showChart = false)} />{/if}
 {#if editor.slideOpen}<SlideDialog onclose={() => (editor.slideOpen = false)} />{/if}
+{#if editor.posterOpen}<PosterDialog tab={editor.posterOpen} onclose={() => (editor.posterOpen = '')} />{/if}
 {#if showSnaps}<SnapshotsDialog onclose={() => (showSnaps = false)} />{/if}
 {#if showPalette}<CommandPalette {commands} onclose={() => (showPalette = false)} />{/if}
 

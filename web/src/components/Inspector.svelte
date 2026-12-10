@@ -1,5 +1,8 @@
 <script lang="ts">
   import { pathOf, units } from '../lib/groups';
+  import { attachable, routeConnectors } from '../lib/connectors';
+  import { encodeQr, qrPath } from '../lib/qr';
+  import { connectSelected } from '../lib/actions';
   import {
     addBracket, addColorbar, alignPlotFrames, plotPanels, addHeaders, columnCount, rowCount, addInset, applyPreset, arrangeSelected, clearPanel, createGrid, fitPageHeight, fitText, fitToCrop, mergeCells, resetCrop, setFigureFont, setTextFont, splitChannels,
   } from '../lib/actions';
@@ -67,6 +70,23 @@
 
   const LABEL_FORMATS: LabelFormat[] = ['A', 'a', '(A)', '(a)', 'A.', 'a.', '1', 'i', 'I'];
   const commit = () => editor.commit();
+  let qrError = $state('');
+  function setQr(it: import('../lib/model').IconItem, text: string, ecc: 'L' | 'M' | 'Q' | 'H') {
+    qrError = '';
+    try {
+      it.paths = [qrPath(encodeQr(text, ecc))];
+      it.qr = { text, ecc };
+      commit();
+    } catch (e) {
+      qrError = (e as Error).message;
+    }
+  }
+  function itemName(t: import('../lib/model').Item): string {
+    if (t.type === 'image') return getAsset(t.assetId)?.meta.name ?? editor.project.assets[t.assetId]?.name ?? 'image';
+    if (t.type === 'placeholder') return 'empty panel';
+    if (t.type === 'text') return `“${t.text.replace(/[\^_{}*]/g, '').split('\n')[0].slice(0, 24)}”`;
+    return { rect: 'box', ellipse: 'ellipse', bracket: 'bracket', colorbar: 'colour bar', icon: 'icon', line: 'line', arrow: 'arrow' }[t.type];
+  }
 
   function imgInfo(it: ImageItem) {
     const meta = getAsset(it.assetId)?.meta ?? editor.project.assets[it.assetId];
@@ -119,6 +139,7 @@
         <button onclick={() => fitPageHeight()}>Fit height to content</button>
       </div>
       <p class="note">Journal sizes change — always check the current author guidelines.</p>
+      {#if page.items.some((i) => i.role)}<button class="small" onclick={() => (editor.posterOpen = 'theme')} title="Recolour the banner, headings, boxes and text">Poster theme…</button>{/if}
       <button class="small" title="Keep this page's panels, text, shapes and style (without images) on the start page" onclick={() => {
         const name = prompt('Template name', editor.project.name || page.name)?.trim();
         if (!name) return;
@@ -489,7 +510,21 @@
       </section>
     {/if}
 
-    {#if one.type === 'icon'}
+    {#if one.type === 'icon' && one.qr}
+      {@const q = one}
+      <section>
+        <h3>QR code</h3>
+        <label class="field">Link or text <input value={q.qr!.text} onchange={(e) => setQr(q, e.currentTarget.value, q.qr!.ecc)} /></label>
+        <label class="field">Error correction
+          <select value={q.qr!.ecc} onchange={(e) => setQr(q, q.qr!.text, e.currentTarget.value as 'L')}>
+            <option value="L">Low (7%) — smallest</option><option value="M">Medium (15%)</option><option value="Q">Quartile (25%)</option><option value="H">High (30%) — survives a logo on top</option>
+          </select>
+        </label>
+        <ColorField bind:value={q.color} onchange={commit} />
+        {#if qrError}<p class="note bad">{qrError}</p>{/if}
+        <p class="note">Keep it dark on a light background and at least 2 cm wide on a poster; test it with a phone before printing.</p>
+      </section>
+    {:else if one.type === 'icon'}
       <section>
         <h3>Icon</h3>
         <ColorField bind:value={one.color} onchange={commit} />
@@ -562,6 +597,19 @@
             </label>
           </div>
           <NumField label="Head size" unit="×" value={shape.headScale ?? 1} min={0.3} max={5} step={0.1} onset={(v) => (shape.headScale = v === 1 ? undefined : v)} />
+          <h3 class="sub">Attached ends</h3>
+          {#each [['from', 'Start'], ['to', 'End']] as const as [k, l] (k)}
+            {@const a = shape[k]}
+            {@const t = a && editor.item(a.id)}
+            <div class="attach-row">
+              <span>{l}: {#if t}<b>{itemName(t)}</b> · {a?.auto ? 'edge, automatic' : 'fixed point'}{:else}<span class="muted">free</span>{/if}</span>
+              {#if t}
+                {#if !a?.auto}<button onclick={() => { shape[k] = { ...a!, auto: true }; routeConnectors(editor.page); commit(); }} title="Meet the item's outline on the side facing the other end">Auto</button>{/if}
+                <button onclick={() => { delete shape[k]; commit(); }}>Detach</button>
+              {/if}
+            </div>
+          {/each}
+          <p class="note">Drag an end onto a panel, text or shape to attach it: it then follows when that item moves. Near the outline it sticks to that spot; dropped inside, it meets the outline automatically. Hold Alt to place an end without attaching.</p>
         {/if}
       </section>
     {/if}
@@ -591,6 +639,7 @@
       </div>
       <p class="note">Sizes match the first-selected item.</p>
       <div class="btns">
+        {#if items.filter(attachable).length === 2}<button onclick={() => connectSelected('arrow')} title="An arrow from the first to the second, attached to both">Connect with arrow</button>{/if}
         {#if units(items).length === 2}<button onclick={() => swapSelected(items)} title="Exchange the two panels' (or groups') places and sizes">Swap places</button>{/if}
         {#if canPaste(items)}<button onclick={() => pasteStyle(items)} title="Ctrl+Alt+V">Paste style</button>{/if}
         {#if clip.value}
@@ -779,5 +828,25 @@
   .inspector :global(section > button) {
     margin-top: 8px;
     width: 100%;
+  }
+  .sub {
+    margin-top: 10px;
+  }
+  .attach-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    margin: 3px 0;
+  }
+  .attach-row > span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .attach-row .muted {
+    color: var(--muted);
   }
 </style>

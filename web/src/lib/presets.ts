@@ -60,6 +60,10 @@ export const PRESETS: Preset[] = [
   { id: 'slide-169', group: 'Paper & slides', name: 'Slide 16:9 (13.33 × 7.5 in)', widthMm: 338.67, heightMm: 190.5, minFontPt: 14 },
   { id: 'slide-43', group: 'Paper & slides', name: 'Slide 4:3 (10 × 7.5 in)', widthMm: 254, heightMm: 190.5, minFontPt: 14 },
   { id: 'poster-a0', group: 'Paper & slides', name: 'Poster A0 portrait', widthMm: 841, heightMm: 1189, minFontPt: 24 },
+  { id: 'poster-a0-land', group: 'Paper & slides', name: 'Poster A0 landscape', widthMm: 1189, heightMm: 841, minFontPt: 24 },
+  { id: 'poster-a1', group: 'Paper & slides', name: 'Poster A1 portrait', widthMm: 594, heightMm: 841, minFontPt: 18 },
+  { id: 'poster-48x36', group: 'Paper & slides', name: 'Poster 48 × 36 in landscape', widthMm: 1219.2, heightMm: 914.4, minFontPt: 24 },
+  { id: 'poster-36x48', group: 'Paper & slides', name: 'Poster 36 × 48 in portrait', widthMm: 914.4, heightMm: 1219.2, minFontPt: 24 },
   { id: 'custom', group: 'Custom', name: 'Custom size', widthMm: 150, heightMm: 100 },
 ];
 

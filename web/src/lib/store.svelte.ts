@@ -9,6 +9,7 @@ import { commonPrefix, pathOf, setPath, units as groupUnits } from './groups';
 import { readingOrder } from './layout';
 import { defaultScaleBar, newPage, newProject, uid, type AssetMeta, type FileLink, type ImageItem, type Item, type Page, type PlaceholderItem, type Project, type RoiKind } from './model';
 import { autosave } from './project';
+import { remapAnchors, routeConnectors } from './connectors';
 import { makeThumbnail } from './thumbs';
 
 const MAX_HISTORY = 200;
@@ -40,6 +41,8 @@ class Editor {
   /** A whole-slide image waiting in the region picker (see SlideDialog). */
   slideFile = $state<File | null>(null);
   slideOpen = $state(false);
+  /** Poster dialog: closed, or which tab. */
+  posterOpen = $state<'' | 'new' | 'theme'>('');
   saveState = $state<'saved' | 'saving' | 'dirty'>('saved');
 
   #past: string[] = [];
@@ -70,6 +73,8 @@ class Editor {
 
   /** Record the current state as an undo step (call after a finished edit). */
   commit() {
+    // Attached connectors follow whatever moved.
+    for (const pg of this.project.pages) routeConnectors(pg);
     const now = JSON.stringify($state.snapshot(this.project));
     if (now === this.#last) return;
     this.#past.push(this.#last);
@@ -267,11 +272,14 @@ class Editor {
     // Copies of a group form a new group of their own.
     const regroup = new Map<string, string>();
     const gid = (g: string) => regroup.get(g) ?? (regroup.set(g, uid()), regroup.get(g)!);
+    const ids = new Map<string, string>();
     const copies = this.selected.map((it) => {
       const c = { ...structuredClone($state.snapshot(it)), id: uid(), x: it.x + 3, y: it.y + 3 } as Item;
+      ids.set(it.id, c.id);
       setPath(c, pathOf(it).map(gid));
       return c;
     });
+    remapAnchors(copies, ids);
     this.addItems(copies);
   }
 
@@ -414,7 +422,15 @@ class Editor {
     const base = copyOf ?? this.page;
     const p = newPage(base.widthMm, base.heightMm, base.presetId);
     p.name = `Figure ${this.project.pages.length + 1}`;
-    if (copyOf) p.items = structuredClone($state.snapshot(copyOf.items)).map((i) => ({ ...i, id: uid() }) as Item);
+    if (copyOf) {
+      const ids = new Map<string, string>();
+      p.items = structuredClone($state.snapshot(copyOf.items)).map((i) => {
+        const n = uid();
+        ids.set(i.id, n);
+        return { ...i, id: n } as Item;
+      });
+      remapAnchors(p.items, ids);
+    }
     this.project.pages.push(p);
     this.pageIndex = this.project.pages.length - 1;
     this.selection = [];

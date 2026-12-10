@@ -97,6 +97,25 @@ interface Base {
   groups?: string[];
   /** Older single-level form of `groups` (read, never written). */
   group?: string;
+  /** Poster part (banner, title, heading…): poster themes recolour items by role. */
+  role?: PosterRole;
+}
+
+export type PosterRole = 'banner' | 'title' | 'authors' | 'affil' | 'box' | 'heading-bar' | 'heading' | 'body' | 'takeaway-bg' | 'takeaway';
+
+/** Poster colour theme: one colour per role (saved as a small .json file). */
+export interface PosterTheme {
+  name: string;
+  background: string;
+  banner: string;
+  bannerText: string;
+  bannerSub: string;
+  box: string;
+  headingBar: string;
+  headingText: string;
+  body: string;
+  takeaway: string;
+  takeawayText: string;
 }
 
 export interface ImageItem extends Base {
@@ -197,6 +216,17 @@ export interface ShapeItem extends Base {
   /** Bracket: text above the bar (e.g. ***, n.s., p = 0.003) and its size. */
   text?: string;
   fontPt?: number;
+  /** Lines and arrows: ends attached to other items (start, end). */
+  from?: Anchor;
+  to?: Anchor;
+}
+
+/** A connector end attached to an item: a point on it as fractions of its box, or `auto` (where the line meets its outline). */
+export interface Anchor {
+  id: Id;
+  fx: number;
+  fy: number;
+  auto?: boolean;
 }
 
 /** A colour scale: gradient bar with ticks, range and a title. */
@@ -226,6 +256,8 @@ export interface IconItem extends Base {
   /** Path data; a leading "!" means the even-odd fill rule. */
   paths: string[];
   color: string;
+  /** QR code: the encoded text and error-correction level (paths are regenerated from it). */
+  qr?: { text: string; ecc: 'L' | 'M' | 'Q' | 'H' };
 }
 
 export type Item = ImageItem | PlaceholderItem | TextItem | ShapeItem | ColorbarItem | IconItem;
@@ -241,6 +273,8 @@ export interface Page {
   items: Item[];
   /** Folder path ('' = root) whose a.png, panel_b.svg… files fill this page's panels by letter. */
   folderFill?: string;
+  /** Poster colour theme last applied to this page. */
+  theme?: PosterTheme;
   /** Figure legend (Markdown-ish: **bold**, *italic*), for the manuscript, not drawn on the page. */
   legend?: string;
 }

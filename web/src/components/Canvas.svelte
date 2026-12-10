@@ -4,6 +4,7 @@
   import { bbox, rotatePoint, snapRect, snapValue, unionBox, type Guide } from '../lib/layout';
   import type { ImageItem, Item, Rect } from '../lib/model';
   import { renderPage } from '../lib/render';
+  import { findAnchor, isConnector, routeConnectors } from '../lib/connectors';
   import RoiDraw from './RoiDraw.svelte';
   import { editor, VIEW_MODES } from '../lib/store.svelte';
   import { DRAG_TYPE, folder } from '../lib/folder.svelte';
@@ -15,6 +16,8 @@
   let guides = $state<Guide[]>([]);
   let marquee = $state<Rect | null>(null);
   let dropTarget = $state<string | null>(null);
+  /** While dragging a line end: the item it will attach to, and the anchor point. */
+  let attachHint = $state<{ box: Rect; rot: number; pt: { x: number; y: number }; auto: boolean } | null>(null);
 
   const page = $derived(editor.page);
   const scale = $derived(editor.zoom * PX_PER_MM); // px per mm
@@ -160,7 +163,13 @@
         const o = drag.orig.get(i.id)!;
         i.x = o.x + dx + s.dx;
         i.y = o.y + dy + s.dy;
+        // A connector dragged away from items that stay put lets go of them.
+        if (isConnector(i)) {
+          if (i.from && !drag.orig.has(i.from.id)) delete i.from;
+          if (i.to && !drag.orig.has(i.to.id)) delete i.to;
+        }
       }
+      routeConnectors(page);
     } else if (drag.kind === 'gscale') {
       drag.moved = true;
       const d = drag;
@@ -170,9 +179,11 @@
         const o = d.orig.get(i.id);
         if (o) scaleAbout(i, o, d.anchor.x, d.anchor.y, s);
       }
+      routeConnectors(page);
     } else if (drag.kind === 'resize') {
       drag.moved = true;
       resize(drag, p, tol, e.shiftKey);
+      routeConnectors(page);
     } else if (drag.kind === 'pan-crop') {
       const it = editor.item(drag.id) as ImageItem | undefined;
       const meta = it && sourceSize(it);
@@ -194,6 +205,7 @@
       for (const t of [-180, -90, 0, 90, 180, 270]) if (Math.abs(a - t) <= 2) a = t;
       a = ((((a + 180) % 360) + 360) % 360) - 180;
       it.rotation = a === -180 ? 180 : a;
+      routeConnectors(page);
     } else if (drag.kind === 'marquee') {
       const r = { x: Math.min(p.x, drag.start.x), y: Math.min(p.y, drag.start.y), w: Math.abs(p.x - drag.start.x), h: Math.abs(p.y - drag.start.y) };
       marquee = r;
@@ -235,6 +247,7 @@
     drag = null;
     guides = [];
     marquee = null;
+    attachHint = null;
   }
 
   const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -252,12 +265,26 @@
     };
     guides = [];
     if (it.type === 'line' || it.type === 'arrow') {
+      // Over another item: attach this end to it (Alt: never).
+      const end = d.handle === 'start' ? 'from' : 'to';
+      const hit = tol > 0 ? findAnchor(page, p, new Set(page.items.filter(isConnector).map((i) => i.id)), Math.max(tol, 1.5)) : null;
+      if (hit) {
+        it[end] = hit.anchor;
+        routeConnectors(page);
+        const pt = d.handle === 'start' ? { x: it.x, y: it.y } : { x: it.x + it.w, y: it.y + it.h };
+        attachHint = { box: { x: hit.target.x, y: hit.target.y, w: hit.target.w, h: hit.target.h }, rot: hit.target.rotation ?? 0, pt, auto: !!hit.anchor.auto };
+        guides = [];
+        return;
+      }
+      delete it[end];
+      attachHint = null;
       const x = snap(p.x, 'x'), y = snap(p.y, 'y');
       if (d.handle === 'start') {
         it.x = x; it.y = y; it.w = o.x + o.w - x; it.h = o.y + o.h - y;
       } else {
         it.w = x - o.x; it.h = y - o.y;
       }
+      routeConnectors(page);
       if (shift) {
         // Constrain to 0/45/90°.
         const a = Math.round(Math.atan2(it.h, it.w) / (Math.PI / 4)) * (Math.PI / 4);
@@ -522,6 +549,7 @@
             {#each handlesFor(it) as h (h.id)}
               <rect
                 class="handle"
+                class:attached={isConnector(it) && ((h.id === 'start' && it.from) || (h.id === 'end' && it.to))}
                 x={h.x - handleMm / 2}
                 y={h.y - handleMm / 2}
                 width={handleMm}
@@ -560,6 +588,13 @@
         {#if editor.roiDraw}
           {@const target = page.items.find((i) => i.id === editor.roiDraw?.itemId)}
           {#if target?.type === 'image'}<RoiDraw item={target} {toMm} {scale} />{/if}
+        {/if}
+        {#if attachHint}
+          {@const h = attachHint}
+          <g transform="rotate({h.rot} {h.box.x + h.box.w / 2} {h.box.y + h.box.h / 2})">
+            <rect class="attach" x={h.box.x} y={h.box.y} width={h.box.w} height={h.box.h} stroke-width={2 / scale} />
+          </g>
+          <circle class="attach-pt" cx={h.pt.x} cy={h.pt.y} r={4 / scale} stroke-width={1.5 / scale} />
         {/if}
         {#if marquee}
           <rect class="marquee" x={marquee.x} y={marquee.y} width={marquee.w} height={marquee.h} stroke-width={1 / scale} />
@@ -667,6 +702,10 @@
     fill: white;
     stroke: var(--accent);
   }
+  .handle.attached {
+    fill: #2563eb;
+    stroke: #fff;
+  }
   .handle.rot {
     cursor: grab;
   }
@@ -711,5 +750,15 @@
     padding: 6px 12px;
     border-radius: 6px;
     font-size: 12px;
+  }
+  .attach {
+    fill: rgba(37, 99, 235, 0.06);
+    stroke: #2563eb;
+    pointer-events: none;
+  }
+  .attach-pt {
+    fill: #2563eb;
+    stroke: #fff;
+    pointer-events: none;
   }
 </style>

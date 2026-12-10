@@ -11,6 +11,8 @@
     bracket: '<path d="M4 18v-8h16v8"/><path d="M9.5 6.5l1-2 1 2M12.5 6.5l1-2 1 2" stroke-width="1.4"/>',
     colorbar: '<rect x="4" y="9" width="16" height="6" rx="1"/><path d="M8 9v6M12 9v6M16 9v6" opacity=".45"/><path d="M4 18.5v1.5M12 18.5v1.5M20 18.5v1.5"/>',
     command: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 10l3 2-3 2M12 15h5"/>',
+    poster: '<rect x="4" y="3" width="16" height="18" rx="1.5"/><path d="M4 8h16"/><path d="M7 11h4v4H7zM13 11h4M13 13.5h4M13 16h3M7 18h10" stroke-width="1.3"/>',
+    qr: '<path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4z"/><path d="M14 14h2v2h-2zM18 14h2M14 18h2v2M18 18h2v2h-2" stroke-width="1.4"/>',
     slide: '<rect x="3" y="6" width="18" height="12" rx="1.5"/><circle cx="10" cy="12" r="3"/><rect x="14" y="9" width="4" height="3" stroke-width="1.3"/>',
     chart: '<path d="M4 4v16h16"/><rect x="7" y="11" width="3" height="6"/><rect x="12.5" y="7" width="3" height="10"/><circle cx="18.5" cy="6" r="1"/>',
     legend: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 15.5h7M9 9h3"/>',

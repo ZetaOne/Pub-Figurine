@@ -1,5 +1,7 @@
 // Higher-level editing operations used by the inspector and menus.
 
+import { attachable, routeConnectors } from './connectors';
+import { qrItem } from './poster';
 import { angledBox, bandSignal, ladderBands, laneCentres, type Signal } from './blot';
 import { pathOf, setPath } from './groups';
 import { mathSize, texOf, typeset } from './math';
@@ -48,6 +50,28 @@ export function addShape(type: 'rect' | 'ellipse' | 'line' | 'arrow') {
     id: uid(), type, x: line ? cx - 10 : cx - 10, y: line ? cy : cy - 7, w: 20, h: line ? 0 : 14,
     stroke: line ? '#000000' : '#ffffff', strokePt: line ? 1 : 0.75, fill: 'none', dashed: false,
   }]);
+}
+
+/** Add a QR code (edit its link in the inspector). */
+export function addQr(text = 'https://doi.org/') {
+  const pg = editor.page;
+  const size = Math.max(20, Math.round(Math.min(pg.widthMm, pg.heightMm) * 0.12));
+  editor.addItems([qrItem(text, 'M', (pg.widthMm - size) / 2, (pg.heightMm - size) / 2, size)]);
+}
+
+/** Join the two selected items with an arrow whose ends stay attached to them. */
+export function connectSelected(type: 'arrow' | 'line' = 'arrow') {
+  const [a, b] = editor.selected.filter(attachable);
+  if (!a || !b) return;
+  const it: ShapeItem = {
+    id: uid(), type, x: a.x + a.w / 2, y: a.y + a.h / 2, w: b.x + b.w / 2 - (a.x + a.w / 2), h: b.y + b.h / 2 - (a.y + a.h / 2),
+    stroke: '#000000', strokePt: 1, fill: 'none', dashed: false,
+    from: { id: a.id, fx: 0.5, fy: 0.5, auto: true }, to: { id: b.id, fx: 0.5, fy: 0.5, auto: true },
+  };
+  editor.page.items.push(it);
+  routeConnectors(editor.page);
+  editor.select([it.id]);
+  editor.commit();
 }
 
 /** Apply a journal preset to the current page (and its rules to the style). */
