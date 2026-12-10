@@ -26,6 +26,8 @@
 </script>
 
 <script lang="ts">
+  import { keyStyle } from '../lib/keyStyle.svelte';
+  import { keyLabel } from '../lib/shortcuts';
   let { commands, onclose }: { commands: Command[]; onclose: () => void } = $props();
   let q = $state('');
   let at = $state(0);
@@ -78,7 +80,7 @@
         <button class="item" class:on={i === at} role="option" aria-selected={i === at} onmousemove={() => (at = i)} onclick={() => run(c)}>
           <span class="grp">{c.group}</span>
           <span class="lbl">{c.label}</span>
-          {#if c.keys}<kbd>{c.keys}</kbd>{/if}
+          {#if c.keys}<kbd>{keyLabel(c.keys, keyStyle.mac)}</kbd>{/if}
         </button>
       {:else}
         <p class="none">No matching command</p>

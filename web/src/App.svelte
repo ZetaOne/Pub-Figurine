@@ -1,5 +1,8 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { mount, onMount, unmount } from 'svelte';
+  import ShortcutWindow from './components/ShortcutWindow.svelte';
+  import { openPopout, type Popout } from './lib/popout';
+  import type { Situation } from './lib/shortcuts';
   import Canvas from './components/Canvas.svelte';
   import ExportDialog from './components/ExportDialog.svelte';
   import ScriptPanel from './components/ScriptPanel.svelte';
@@ -39,6 +42,51 @@
   let showChart = $state(false);
   let showSnaps = $state(false);
   let showPalette = $state(false);
+  // ---------- shortcut window (outside the browser window) ----------
+  let keysWin: Popout | null = null;
+  let keysOpen = $state(false);
+  /** Typing in a text field of the main window (for text hints). */
+  let typing = $state(false);
+  const situation = (): Situation => ({
+    showStart,
+    selected: editor.selected,
+    pageItems: editor.page.items.length,
+    cropMode: editor.cropMode,
+    roi: !!editor.roiDraw,
+    dialog: showExport || showLegend || showSnaps || showChart || showAbout || !!editor.slideOpen || !!editor.posterOpen,
+    palette: showPalette,
+    python: showPython,
+    typing,
+    poster: editor.page.items.some((i) => i.role),
+  });
+  async function toggleKeys() {
+    if (keysWin) {
+      keysWin.close();
+      return;
+    }
+    const p = await openPopout(
+      'Pub-Figurine · shortcuts',
+      { width: 380, height: 660 },
+      (doc) => {
+        const c = mount(ShortcutWindow, {
+          target: doc.body,
+          props: {
+            getCommands: () => commands,
+            getSituation: situation,
+            forward: (e) => onKey(new KeyboardEvent('keydown', { key: e.key, code: e.code, ctrlKey: e.ctrlKey, shiftKey: e.shiftKey, altKey: e.altKey, metaKey: e.metaKey, cancelable: true })),
+          },
+        });
+        return () => unmount(c);
+      },
+      () => {
+        keysWin = null;
+        keysOpen = false;
+      },
+    );
+    if (!p) editor.flash('The browser blocked the shortcut window. Allow pop-ups for this site and try again.', 6000);
+    keysWin = p;
+    keysOpen = !!p;
+  }
   $effect(() => {
     const open = () => (showLegend = true);
     window.addEventListener('pubfig:legend', open);
@@ -105,6 +153,7 @@
         editor.flash(n ? `${n} plot${n === 1 ? '' : 's'} now use ${editor.project.style.fontFamily}` : 'No SVG plots with editable text on this figure');
       } },
       { id: 'help', group: 'Help', label: 'About and help', run: () => (showAbout = true) },
+      { id: 'shortcuts', group: 'Help', label: keysOpen ? 'Close the shortcut window' : 'Shortcut window (opens outside the browser window)', run: toggleKeys },
     ];
     editor.project.pages.forEach((p, i) => c.push({ id: `goto-${p.id}`, group: 'Go to', label: `Page: ${p.name}`, run: () => { editor.pageIndex = i; editor.select([]); } }));
     return c;
@@ -183,6 +232,8 @@
   }
 
   function isTyping(e: KeyboardEvent) {
+    // Keys forwarded from the shortcut window have no target.
+    if (!(e.target instanceof Element)) return false;
     const t = e.target as HTMLElement;
     return t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName);
   }
@@ -241,7 +292,12 @@
   }
 </script>
 
-<svelte:window onkeydown={onKey} onpaste={onPaste} />
+<svelte:window
+  onkeydown={onKey}
+  onpaste={onPaste}
+  onfocusin={(e) => (typing = e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLInputElement && e.target.type === 'text') || (e.target as HTMLElement).isContentEditable)}
+  onfocusout={() => (typing = false)}
+/>
 
 {#if fatal}
   <div class="fatal">{fatal}</div>
@@ -298,6 +354,7 @@
       <button class="tile" class:on={showIcons} onclick={() => { showIcons = !showIcons; showFolder = false; }} title="Icon library: 776 public-domain (CC0) science and health icons"><Icon name="icons" size={22} />Icons</button>
       <button class="tile" class:on={showPython} onclick={() => (showPython = !showPython)} title="Python scripting"><Icon name="python" size={22} />Python</button>
       <div class="grow"></div>
+      <button class="tile" class:on={keysOpen} onclick={toggleKeys} title="Shortcut window: every shortcut and action, following what you do (opens outside the browser window)"><Icon name="keys" size={22} />Keys</button>
       <button class="tile" onclick={() => (showAbout = true)} title="About & help"><Icon name="help" size={22} />Help</button>
     </nav>
 
